@@ -42,6 +42,9 @@ Examples of these rules:
   to `Shoddy.Result.normalize/1` first.
 - Use `Shoddy.Result.map_ok/2` for a function that returns a plain value.
   Use `Shoddy.Result.then_ok/2` for a function that returns a result.
+- To get the value of a result or raise `ArgumentError`, use
+  `Shoddy.Result.unwrap!/1`. To give your own message, use
+  `Shoddy.Result.unwrap!/2`. Do not write a new function for this case.
 - `Shoddy.Result.attempt/2` needs the option `:rescue` or the option
   `:catch`. It does not rescue each exception by default.
 - The functions of `Shoddy.Parse` return `{:ok, value}` or
