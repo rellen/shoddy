@@ -20,6 +20,10 @@ inputs:
   cache:
     description: The name of the cache of the job.
     required: true
+  lean:
+    description: Install Lean, for a job that compiles the tests.
+    required: false
+    default: "false"
 
 runs:
   using: composite
@@ -44,6 +48,30 @@ runs:
         restore-keys: |
           mix-${{ inputs.cache }}-${{ env.OTP_VERSION }}-${{ env.ELIXIR_VERSION }}-${{ hashFiles('mix.lock') }}-
           mix-${{ inputs.cache }}-${{ env.OTP_VERSION }}-${{ env.ELIXIR_VERSION }}-
+
+    # Lynx is a dependency of the tests only. Mix builds its Lean library when
+    # it compiles Lynx, so a job that compiles the tests needs Lean. Elan
+    # installs the version of Lean that the file `lean-toolchain` gives. The
+    # installer script of Elan always gets the latest Elan, so this step gets
+    # a release of a fixed version instead.
+    - name: Read the cache of Lean
+      if: inputs.lean == 'true'
+      uses: actions/cache@v6
+      with:
+        path: ~/.elan
+        key: elan-4.5.0-${{ hashFiles('lean-toolchain') }}
+
+    - name: Install Lean
+      if: inputs.lean == 'true'
+      shell: bash
+      run: |
+        if [ ! -x "$HOME/.elan/bin/lake" ]; then
+          dir=$(mktemp -d)
+          curl -sSfL https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz \
+            | tar -xz -C "$dir"
+          "$dir/elan-init" -y --no-modify-path --default-toolchain "$(cat lean-toolchain)"
+        fi
+        echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
     - name: Get the dependencies
       shell: bash

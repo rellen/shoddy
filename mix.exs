@@ -118,6 +118,7 @@ defmodule Shoddy.MixProject do
       {:ex_doc, "~> 0.40.1", only: :dev, runtime: false},
       {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false},
       {:muex, "~> 0.11", only: [:dev, :test], runtime: false},
+      {:lynx, "~> 0.3", only: :test},
       {:sobelow, "~> 0.14.1", only: [:dev, :test], runtime: false},
       {:stream_data, "~> 1.4", only: [:dev, :test], runtime: false}
     ]
