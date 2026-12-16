@@ -106,6 +106,11 @@ above. A change that adds documentation in another style is not complete.
 - Run `mix hook.install` one time in each new clone. That command tells git to
   use the `hooks` directory of this project. Git then runs `mix check` before
   each push.
+- The tests need Lean, because the laws in `test/laws` use Lynx. Elan
+  installs Lean. Put `~/.elan/bin` on the PATH before you compile the tests.
+- `mix test` does not run the laws. Run them with `mix test --only laws`.
+  `mix check` runs them. A proof must not cause a Lean warning, because a
+  Lean warning makes `mix check` crash.
 - Run `mix test.mutation` to find a gap in the tests. This alias runs muex,
   which is a tool for mutation testing. The command `mix check` does not run
   this alias. A low score does not make this alias fail. A run takes about

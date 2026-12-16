@@ -18,6 +18,11 @@ With mise, install the exact versions:
 mise install
 ```
 
+The tests also need Lean, because the laws in `test/laws` use Lynx. Lynx
+translates Elixir code to Lean and proves each law. Elan installs the Lean
+version of the file `lean-toolchain`. `devenv shell` includes Elan. Without
+Nix, install Elan from <https://github.com/leanprover/elan>.
+
 Then run these commands one time in each new clone:
 
 ```sh
@@ -40,6 +45,7 @@ mix format && mix check --no-retry
 
 - the compiler, with warnings as errors
 - the tests
+- the laws, with `mix test --only laws`
 - the formatter
 - Credo
 - Dialyzer
@@ -59,6 +65,17 @@ Each module has these tests:
 - A file with the suffix `_property_test.exs` in `test/`, with property
   tests. A property test uses StreamData to make many random inputs. It
   examines a rule that must be true for each input.
+
+A module can also have a law in `test/laws/laws_test.exs`. A law is a rule
+that Lynx proves in Lean for every input, not only for random inputs. Run
+the laws with this command:
+
+```sh
+mix test --only laws
+```
+
+`mix test` does not run the laws, but `mix check` does. A Lean warning makes
+`mix check` crash, so a proof must not cause a warning.
 
 To find a gap in the tests, run mutation testing:
 

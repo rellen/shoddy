@@ -95,3 +95,23 @@ fi
 export PATH="${FALLBACK_BIN:+$FALLBACK_BIN:}$PATH"
 mix local.hex --force --if-missing
 mix local.rebar --force --if-missing
+
+# Install Lean with Elan. The tests use Lynx, and Mix builds the Lean library
+# of Lynx when it compiles the tests. The file lean-toolchain gives the version
+# of Lean. The installer script of Elan always gets the latest Elan, so the hook
+# gets a release of a fixed version. A failure here does not stop the hook,
+# because only the test build needs Lean.
+if [ ! -x "$HOME/.elan/bin/lake" ]; then
+  elan_dir=$(mktemp -d)
+  if curl -fsSL https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz \
+    | tar -xz -C "$elan_dir"; then
+    "$elan_dir/elan-init" -y --no-modify-path --default-toolchain "$(cat "$PROJECT_DIR/lean-toolchain")" \
+      || echo "Elan did not install Lean. The tests do not compile without Lean." >&2
+  else
+    echo "The download of Elan failed. The tests do not compile without Lean." >&2
+  fi
+  rm -rf "$elan_dir"
+fi
+if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
+  echo "export PATH=\"$HOME/.elan/bin:\$PATH\"" >> "$CLAUDE_ENV_FILE"
+fi
