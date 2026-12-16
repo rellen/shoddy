@@ -9,7 +9,10 @@
 #   `mix sobelow --exit`, `mix deps.audit`, `mix deps.unlock --check-unused`,
 #   `mix docs` and `mix doctor`
 # - dialyzer: `mix dialyzer`
-# - test: `mix test`
+# - test: `mix test` and `mix test --only laws`
+#
+# The jobs test and mutation compile the tests, and the dependency Lynx of the
+# tests needs Lean. The action setup-elixir installs Lean for these two jobs.
 #
 # A job compiles the project for one environment, so the tools that need the
 # same build share one job. The formatter stays in a job of its own. Its
@@ -119,13 +122,17 @@ jobs:
       - uses: ./.github/actions/setup-elixir
         with:
           cache: test
+          lean: "true"
       - run: mix test
+      - if: ${{ !cancelled() }}
+        run: mix test --only laws
 
   # This job never fails:
   #
   # - The alias gives --fail-at 0, so a low score does not make it fail.
   # - The step that runs muex has continue-on-error and a time limit. Thus a
-  #   crash or a timeout of muex does not make the job fail.
+  #   crash or a timeout of muex does not make the job fail. The step that
+  #   compiles the tests also has continue-on-error.
   # - The summary script always exits with the status 0.
   #
   # The summary of the job shows the results. Each mutant that survives gets a
@@ -150,6 +157,14 @@ jobs:
       - uses: ./.github/actions/setup-elixir
         with:
           cache: mutation
+          lean: "true"
+      # With no cache, Lynx builds its Lean library in some minutes. This step
+      # does that build, so the time limit of muex does not include it.
+      - name: Compile the tests
+        continue-on-error: true
+        env:
+          MIX_ENV: test
+        run: mix compile
       - name: Run muex
         continue-on-error: true
         timeout-minutes: 15
