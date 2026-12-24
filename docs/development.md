@@ -77,6 +77,8 @@ mix test --only laws
 `mix test` does not run the laws, but `mix check` does. A Lean warning makes
 `mix check` crash, so a proof must not cause a warning.
 
+Put a Lean lemma that more than one law uses into `test/laws/prelude`.
+
 To find a gap in the tests, run mutation testing:
 
 ```sh

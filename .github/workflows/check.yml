@@ -124,6 +124,11 @@ jobs:
           cache: test
           lean: "true"
       - run: mix test
+      # Lynx starts many processes, and each process reserves much more memory
+      # than it uses. By default, Linux can then refuse to start a process,
+      # although most of the memory is free. This setting stops that check.
+      - if: ${{ !cancelled() }}
+        run: sudo sysctl -w vm.overcommit_memory=1
       - if: ${{ !cancelled() }}
         run: mix test --only laws
 
