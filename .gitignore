@@ -17,3 +17,6 @@ erl_crash.dump
 devenv.local.nix
 .direnv
 /tmp/
+
+# The index of laser_beam_tia
+/.laser_beam_tia/
