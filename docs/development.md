@@ -66,9 +66,9 @@ Each module has these tests:
   tests. A property test uses StreamData to make many random inputs. It
   examines a rule that must be true for each input.
 
-A module can also have a law in `test/laws/laws_test.exs`. A law is a rule
-that Lynx proves in Lean for every input, not only for random inputs. Run
-the laws with this command:
+A module can also have laws, in a file with the suffix `_laws_test.exs` in
+`test/laws`. A law is a rule that Lynx proves in Lean for every input, not only
+for random inputs. Run the laws with this command:
 
 ```sh
 mix test --only laws
@@ -77,8 +77,12 @@ mix test --only laws
 `mix test` does not run the laws, but `mix check` does. A Lean warning makes
 `mix check` crash, so a proof must not cause a warning.
 
-Put a Lean lemma that more than one law uses into `test/laws/prelude`.
-If a lemma is about translated code, put it into `test/laws/postlude`.
+Lynx keeps the result of each proof in a cache. The first run takes some
+minutes, and a later run examines only the proofs that changed.
+
+If more than one law uses a Lean lemma, put it into a directory of `test/laws`
+with the name of the module. Load that directory with `prelude`. If the lemma
+is about translated code, use `postlude`.
 
 To find a gap in the tests, run mutation testing:
 
