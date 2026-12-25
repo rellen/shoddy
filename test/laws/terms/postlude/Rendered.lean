@@ -271,21 +271,68 @@ theorem reads (t : Term) : ∀ levels, Reads levels t := by
     rw [TermsLawsTest.«form/2».eq_def] at formed
     cases formed
 
-theorem has_form {t : Term} {levels : Nat} (some_form : TermsLawsTest.«has_form?/2» t (.integer levels) = .ok (.atom "true")) :
+theorem has_form {t options : Term} {levels : Nat} (depth : TermsLawsTest.«depth/1» options = .ok (.integer levels))
+    (some_form : TermsLawsTest.«has_form?/2» t options = .ok (.atom "true")) :
     ∃ form : Form, TermsLawsTest.«form/2» t (.integer levels) = .ok form.term ∧ ∀ depth fields, 2 * levels ≤ depth →
       Terms.«shape/3» (D depth) t fields (.integer levels) = .ok (B form.text) := by
-  simp only [TermsLawsTest.«has_form?/2», Lynx.Except.bind_eq_ok] at some_form
+  simp only [TermsLawsTest.«has_form?/2», depth, Lynx.Except.ok_bind, Lynx.Except.bind_eq_ok] at some_form
   obtain ⟨made, formed, -⟩ := some_form
   obtain ⟨form, rfl, shown⟩ := reads t levels made formed
   exact ⟨form, formed, shown⟩
 
-theorem shape_options (depth : Nat) (t : Term) (levels : Nat) :
-    Terms.«shape/2» (D depth) t (.list [.tuple #[.atom "depth", .integer levels]]) =
-      Terms.«shape/3» (D depth) t (.list [.atom "reason"]) (.integer levels) := by
-  simp [Terms.«shape/2», Elixir.Keyword.«validate!/2», Elixir.Keyword.«validate/2», Elixir.Keyword.«validate/5»,
-    Elixir.Keyword.«move_pairs!/2», Elixir.Keyword.«find_key!/3», Elixir.Keyword.«fetch!/2», Erlang.lists.«keyfind/3»,
-    Terms.«fields!/1», Terms.«depth!/1», Elixir.Enum.«all?/2», Elixir.Enum.«predicate_list/3», Terms.«erlang:is_atom/1»,
-    Erlang.erlang.«==/2», Erlang.erlang.«=:=/2»]
+theorem levels_valid {t : Term} (valid : TermsLawsTest.«levels?/1» t = .ok (.atom "true")) :
+    ∃ levels : Nat, t = .integer levels ∧ Terms.«depth!/1» t = .ok t := by
+  simp only [TermsLawsTest.«levels?/1», Lynx.Except.andAlso_eq_true] at valid
+  obtain ⟨number, positive⟩ := valid
+  cases t <;> simp at number positive
+  obtain ⟨levels, rfl⟩ := Int.eq_ofNat_of_zero_le positive
+  exact ⟨levels, rfl, by simp [Terms.«depth!/1»]⟩
+
+theorem fields_valid {d : Dispatcher} {t : Term} (valid : TermsLawsTest.«atoms?/1» d t = .ok (.atom "true")) :
+    Terms.«fields!/1» d t = .ok t := by
+  simp only [TermsLawsTest.«atoms?/1», Lynx.Except.andAlso_eq_true] at valid
+  simp [Terms.«fields!/1», valid]
+
+theorem default_fields (depth : Nat) :
+    TermsLawsTest.«atoms?/1» (D depth) (.list [.atom "reason"]) = .ok (.atom "true") := by
+  simp [TermsLawsTest.«atoms?/1», Elixir.Enum.«all?/2», Elixir.Enum.«predicate_list/3»,
+    TermsLawsTest.«erlang:is_atom/1», Erlang.erlang.«==/2», Erlang.erlang.«is_list/1»]
+
+local macro "options" : tactic => `(tactic|
+  simp [TermsLawsTest.«depth/1», Elixir.Keyword.«get/3», Elixir.Keyword.«validate!/2», Elixir.Keyword.«validate/2»,
+    Elixir.Keyword.«validate/5», Elixir.Keyword.«move_pairs!/2», Elixir.Keyword.«find_key!/3»,
+    Elixir.Keyword.«fetch!/2», Erlang.lists.«keyfind/3», Erlang.erlang.«=:=/2»])
+
+/-- The options select one number of levels, and `shape/2` calls `shape/3` with that number. -/
+theorem selected {depth : Nat} {options : Term}
+    (valid : TermsLawsTest.«options?/1» (D depth) options = .ok (.atom "true")) :
+    ∃ levels : Nat, TermsLawsTest.«depth/1» options = .ok (.integer levels) ∧
+      ∃ fields, ∀ t, Terms.«shape/2» (D depth) t options = Terms.«shape/3» (D depth) t fields (.integer levels) := by
+  have start := fields_valid (default_fields depth)
+  have four : Terms.«depth!/1» (.integer 4) = .ok (.integer 4) := rfl
+  suffices ∃ (levels : Nat) (fields : Term), TermsLawsTest.«depth/1» options = .ok (.integer levels) ∧
+      Terms.«fields!/1» (D depth) fields = .ok fields ∧
+      Terms.«depth!/1» (.integer levels) = .ok (.integer levels) ∧
+      Erlang.erlang.«is_list/1» options = .ok (.atom "true") ∧
+      ∃ all, Elixir.Keyword.«validate!/2» (D depth) options
+          (.list [.tuple #[.atom "fields", .list [.atom "reason"]], .tuple #[.atom "depth", .integer 4]]) = .ok all ∧
+        Elixir.Keyword.«fetch!/2» all (.atom "fields") = .ok fields ∧
+        Elixir.Keyword.«fetch!/2» all (.atom "depth") = .ok (.integer levels) by
+    obtain ⟨levels, fields, read, right, deep, list, all, made, first, second⟩ := this
+    exact ⟨levels, read, fields, fun t => by simp [Terms.«shape/2», list, made, first, second, right, deep]⟩
+  unfold TermsLawsTest.«options?/1» at valid
+  split at valid
+  · refine ⟨4, _, ?_, start, four, rfl, ?_⟩ <;> options
+  · refine ⟨4, _, ?_, fields_valid valid, four, rfl, ?_⟩ <;> options
+  · obtain ⟨levels, rfl, right⟩ := levels_valid valid
+    refine ⟨levels, _, ?_, start, right, rfl, ?_⟩ <;> options
+  · simp only [Lynx.Except.andAlso_eq_true] at valid
+    obtain ⟨levels, rfl, right⟩ := levels_valid valid.2
+    refine ⟨levels, _, ?_, fields_valid valid.1, right, rfl, ?_⟩ <;> options
+  · simp only [Lynx.Except.andAlso_eq_true] at valid
+    obtain ⟨levels, rfl, right⟩ := levels_valid valid.1
+    refine ⟨levels, _, ?_, fields_valid valid.2, right, rfl, ?_⟩ <;> options
+  · simp at valid
 
 theorem differ {a b : Term} (first : Term.Canonical a) (second : Term.Canonical b) (other : a ≠ b) :
     Erlang.erlang.«=:=/2» a b = .ok (.atom "false") := by
