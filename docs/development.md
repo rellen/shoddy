@@ -78,6 +78,7 @@ mix test --only laws
 `mix check` crash, so a proof must not cause a warning.
 
 Put a Lean lemma that more than one law uses into `test/laws/prelude`.
+If a lemma is about translated code, put it into `test/laws/postlude`.
 
 To find a gap in the tests, run mutation testing:
 
