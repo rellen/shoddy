@@ -481,6 +481,7 @@ defmodule Shoddy.LawsTest do
   @tag timeout: 300_000
   laws "Strings functions that read graphemes", options: [maxRecDepth: 100_000, maxHeartbeats: 0] do
     prelude("prelude")
+    postlude("postlude")
     termination_suffix(&:unicode_util.gc/1, ~LEAN"partial_fixpoint")
     termination_suffix(&:unicode_util.gc_1/2, ~LEAN"partial_fixpoint", recur: true)
     termination_suffix(&:unicode_util.gc_extend2/3, ~LEAN"partial_fixpoint")
@@ -536,6 +537,22 @@ defmodule Shoddy.LawsTest do
         rfl
       subst same
       exact ⟨_, made, by simp⟩
+      """
+    )
+
+    # The directory postlude/Graphemes has the proof. The requirement is there
+    # because String.length/1 raises for some strings that are not valid UTF-8.
+    law(truncate_has_max_graphemes(text, max),
+      requires: is_integer(String.length(Strings.truncate(text, max))),
+      ensures: String.length(Strings.truncate(text, max)) <= max,
+      proof: ~LEAN"""
+      obtain ⟨bound, returned⟩ := requires
+      refine ⟨bound, fun depth deep => ?_⟩
+      have returned := returned depth deep
+      simp only [Lynx.apply, «truncate_has_max_graphemes:requires/2», «truncate_has_max_graphemes:ensures/2»,
+        Lynx.Except.bind_eq_ok] at returned ⊢
+      obtain ⟨result, made, size, counted, -⟩ := returned
+      exact ⟨result, made, size, counted, Graphemes.truncate_bounded _ _ _ _ _ made counted⟩
       """
     )
 
