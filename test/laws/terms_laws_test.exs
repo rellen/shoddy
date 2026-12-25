@@ -37,10 +37,9 @@ defmodule Shoddy.TermsLawsTest do
   def forms([term | rest], depth), do: [form(term, depth) | forms(rest, depth)]
 
   def exceptions?([]), do: true
-  def exceptions?([%{__exception__: true} | rest]), do: exceptions?(rest)
+  def exceptions?([%_{__exception__: true} | rest]), do: exceptions?(rest)
   def exceptions?(_list), do: false
 
-  def named?(%{__exception__: true}), do: true
   def named?(%{__struct__: module}) when is_atom(module), do: true
   def named?(_map), do: false
 

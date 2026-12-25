@@ -124,7 +124,7 @@ defmodule Shoddy.Terms do
   end
 
   defp shape(%module{__exception__: true}, _fields, 0), do: inspect(module)
-  defp shape(%{__exception__: true} = error, fields, levels), do: exception(error, fields, levels)
+  defp shape(%_{__exception__: true} = error, fields, levels), do: exception(error, fields, levels)
   defp shape(%module{}, _fields, _levels), do: "%#{inspect(module)}{}"
   defp shape(term, _fields, _levels) when is_map(term), do: "map(#{map_size(term)})"
 
@@ -134,10 +134,10 @@ defmodule Shoddy.Terms do
 
   defp shape(term, _fields, _levels) when is_tuple(term), do: "tuple(#{tuple_size(term)})"
 
-  # A proper list whose elements are all exceptions. An improper list is
-  # never such a list.
+  # A list of exceptions is a proper list. An exception is a struct. Thus a
+  # plain map with the key `:__exception__` is not an exception.
   defp exceptions?(list) do
-    proper_list?(list) and Enum.all?(list, &match?(%{__exception__: true}, &1))
+    proper_list?(list) and Enum.all?(list, &match?(%_{__exception__: true}, &1))
   end
 
   defp proper_list?([]), do: true
@@ -163,7 +163,7 @@ defmodule Shoddy.Terms do
   defp field(value, _fields, _levels) when value in [nil, true, false], do: nil
   defp field(value, _fields, _levels) when is_atom(value), do: inspect(value)
   defp field(value, fields, levels) when is_tuple(value), do: shape(value, fields, levels)
-  defp field(%{__exception__: true} = value, fields, levels), do: shape(value, fields, levels)
+  defp field(%_{__exception__: true} = value, fields, levels), do: shape(value, fields, levels)
 
   defp field([_ | _] = value, fields, levels) do
     if exceptions?(value), do: exceptions(value, fields, levels)

@@ -15,8 +15,13 @@ abbrev B (bytes : List UInt8) : Term :=
 
 abbrev D (depth : Nat) : Dispatcher := Dispatcher.ofTable fun_table depth
 
-/-- The term matches the pattern `%{__exception__: true}`. -/
-def Exceptional (t : Term) : Prop := Term.getMapKeys [.atom "__exception__"] t = [.atom "true"]
+theorem not_atom {t : Term} (other : ∀ name, t ≠ .atom name) :
+    Erlang.erlang.«is_atom/1» t = .ok (.atom "false") := by
+  cases t <;> first | rfl | exact absurd rfl (other _)
+
+/-- The term matches the pattern `%_{__exception__: true}`. -/
+def Exceptional (t : Term) : Prop :=
+  ∃ name, Term.getMapKeys [.atom "__exception__", .atom "__struct__"] t = [.atom "true", .atom name]
 
 theorem data_list (depth : Nat) (t : Term) (data : TermsLawsTest.«exceptions?/1» t = .ok (.atom "false")) :
     Terms.«exceptions?/1» (D depth) t = .ok (.atom "false") := by
@@ -30,15 +35,17 @@ theorem data_list (depth : Nat) (t : Term) (data : TermsLawsTest.«exceptions?/1
       rw [Terms.«proper_list?/1», Elixir.Enum.«predicate_list/3»]
       simp only [«Elixir.Shoddy.Terms:-exceptions?/1-fun-0-/1».pure]
       by_cases exceptional : Exceptional head
-      · rw [Exceptional] at exceptional
+      · obtain ⟨name, found⟩ := exceptional
         rw [TermsLawsTest.«exceptions?/1».eq_def] at data
-        simp only [exceptional] at data
-        simpa [Terms.«-exceptions?/1-fun-0-/1», exceptional] using ih data
+        simp only [found, Erlang.erlang.«is_atom/1», Except.guard_eq, Except.tryWith] at data
+        simpa [Terms.«-exceptions?/1-fun-0-/1», found, Erlang.erlang.«is_atom/1»] using ih data
       · have no : Terms.«-exceptions?/1-fun-0-/1» head = .ok (.atom "false") := by
           unfold Terms.«-exceptions?/1-fun-0-/1»
           dsimp only
           split
-          · contradiction
+          · rename_i found
+            rw [not_atom fun name same => exceptional ⟨name, by rw [found, same]⟩]
+            rfl
           · rfl
         have ends : ∀ t, Terms.«proper_list?/1» t = .ok (.atom "false") ∨ Terms.«proper_list?/1» t = .ok (.atom "true") := by
           intro t
@@ -56,31 +63,23 @@ theorem data_list (depth : Nat) (t : Term) (data : TermsLawsTest.«exceptions?/1
       cases t <;> first | rfl | (simp [Terms.«proper_list?/1»] at proper)
     simp [proper, all, list]
 
-theorem plain_map {t : Term} (plain : TermsLawsTest.«named?/1» t = .ok (.atom "false")) :
-    ¬ Exceptional t ∧ ∀ name, Term.getMapKeys [.atom "__struct__"] t ≠ [.atom name] := by
-  unfold TermsLawsTest.«named?/1» at plain
-  dsimp only at plain
-  split at plain
-  · simp at plain
-  · refine ⟨by assumption, fun name found => ?_⟩
-    simp [found] at plain
+theorem plain_map {t : Term} (plain : TermsLawsTest.«named?/1» t = .ok (.atom "false")) (name : String) :
+    Term.getMapKeys [.atom "__struct__"] t ≠ [.atom name] := by
+  intro found
+  simp [TermsLawsTest.«named?/1», found] at plain
 
 theorem two_keys {t a b x y : Term} (found : Term.getMapKeys [a, b] t = [x, y]) :
-    Term.getMapKeys [a] t = [x] := by
+    Term.getMapKeys [a] t = [x] ∧ Term.getMapKeys [b] t = [y] := by
   cases t <;> simp only [Term.getMapKeys] at found ⊢ <;> try contradiction
   rename_i entries
   simp only [List.mapM_cons, List.mapM_nil] at found ⊢
   generalize (entries.find? _).map Prod.snd = first at found ⊢
-  generalize (entries.find? _).map Prod.snd = second at found
+  generalize (entries.find? _).map Prod.snd = second at found ⊢
   cases first <;> cases second <;> simp_all [Pure.pure, Bind.bind]
 
 theorem size_text (n : Nat) : Elixir.String.Chars.«to_string/1» (.integer n) = .ok (B (digits n)) := by
   simp [Elixir.String.Chars.«to_string/1», Elixir.String.Chars.«impl_for!/1», Elixir.String.Chars.«impl_for/1»,
     Elixir.String.Chars.Integer.«to_string/1», Erlang.erlang.«integer_to_binary/1», digits]
-
-theorem not_atom {t : Term} (other : ∀ name, t ≠ .atom name) :
-    Erlang.erlang.«is_atom/1» t = .ok (.atom "false") := by
-  cases t <;> first | rfl | exact absurd rfl (other _)
 
 /-- The segments that Lynx makes for the fixed bytes of a text. -/
 theorem segments :
@@ -96,7 +95,13 @@ theorem shape_map (d : Dispatcher) (entries : List (Term × Term)) (fields : Ter
     (plain : TermsLawsTest.«named?/1» (.map entries) = .ok (.atom "false")) (n : Nat)
     (size : Erlang.erlang.«map_size/1» (.map entries) = .ok (.integer n)) :
     Terms.«shape/3» d (.map entries) fields (.integer levels) = .ok (B (Form.map n).text) := by
-  obtain ⟨ordinary, no_struct⟩ := plain_map plain
+  have one {name : Term} (found : Term.getMapKeys [.atom "__struct__"] (.map entries) = [name]) :
+      Erlang.erlang.«is_atom/1» name = .ok (.atom "false") :=
+    not_atom fun text same => plain_map plain text (by rw [found, same])
+  have two {mark name : Term}
+      (found : Term.getMapKeys [.atom "__exception__", .atom "__struct__"] (.map entries) = [mark, name]) :
+      Erlang.erlang.«is_atom/1» name = .ok (.atom "false") :=
+    one (two_keys found).2
   have not_list : Erlang.erlang.«is_list/1» (.map entries) = .ok (.atom "false") := rfl
   rw [Terms.«shape/3».eq_def]
   simp only [Erlang.erlang.«is_port/1», Lynx.Except.guard_ok, not_list]
@@ -104,14 +109,12 @@ theorem shape_map (d : Dispatcher) (entries : List (Term × Term)) (fields : Ter
   repeat' split
   all_goals first
     | exact absurd ‹Term.atom "false" = .atom "true"› (by simp)
-    | exact absurd ‹_› ordinary
-    | exact absurd (two_keys ‹Term.getMapKeys [_, _] _ = [_, _]›) ordinary
-    | (rename_i found
-       rw [not_atom fun name same => no_struct name (found.trans (by rw [same]))]
-       simp [size, size_text, segments, Term.Bitstring.binarySegment_aligned, Except.bind, Form.text,
+    | exact absurd (two_keys ‹Term.getMapKeys [_, _] _ = [_, _]›).1 (plain_map plain _)
+    | (try cases ‹[_, _] = [_, _]›
+       try have second := two ‹_›
+       try have first := one ‹_›
+       simp [*, size_text, segments, Term.Bitstring.binarySegment_aligned, Except.bind, Form.text,
          Term.Bitstring.append_bytes])
-    | simp [size, size_text, segments, Term.Bitstring.binarySegment_aligned, Except.bind, Form.text,
-         Term.Bitstring.append_bytes]
 
 theorem shape_tuple (d : Dispatcher) (parts : Array Term) (fields : Term) :
     Terms.«shape/3» d (.tuple parts) fields (.integer 0) = .ok (B (Form.tuple parts.size).text) := by

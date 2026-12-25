@@ -274,3 +274,6 @@ The first release also contains these changes:
   contain text or a list of text, and it removes each other field. It
   accepts a value of each type, and it returns an empty map for a value
   that is not a plain map.
+- Correct `Shoddy.Terms.shape/2` for a map that has the key
+  `:__exception__` and is not a struct. The function now shows the size of
+  the map. Before, it raised `FunctionClauseError`.
