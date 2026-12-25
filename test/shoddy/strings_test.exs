@@ -151,6 +151,13 @@ defmodule Shoddy.StringsTest do
       assert truncate(accent <> accent <> accent, 2) == accent <> "…"
     end
 
+    test "returns fewer than max graphemes if the omission joins with the last grapheme" do
+      sign = "\u0600"
+
+      assert truncate("a" <> sign <> "\nbcd", 3) == "a" <> sign <> "…"
+      assert String.length(sign <> "…") == 1
+    end
+
     test "raises ArgumentError for an omission that is longer than max, also for a string that fits" do
       assert_raise ArgumentError, ~r/longer than the maximum length 2/, fn -> truncate("a", 2, omission: "...") end
       assert_raise ArgumentError, ~r/longer than the maximum length 0/, fn -> truncate("", 0) end
