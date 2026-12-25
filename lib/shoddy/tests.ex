@@ -74,7 +74,9 @@ defmodule Shoddy.Tests do
 
   The timeout is a number of milliseconds. After the timeout, the function
   raises `ExUnit.AssertionError`. For a process that stopped before the
-  call, the function returns `:noproc`.
+  call, the function returns `:noproc`. For such a process, use a timeout of
+  1 or more. With a timeout of 0, the function can raise before it gets the
+  message that the process stopped.
 
   ## Examples
 

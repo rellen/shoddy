@@ -82,6 +82,17 @@ defmodule Shoddy.TermsTest do
       assert shape(error, depth: 0) == "Shoddy.TermsTest.Wrapper"
     end
 
+    test "shows a map that is not a struct as a map, also with the key :__exception__" do
+      map = %{__exception__: true}
+
+      assert shape(map) == "map(1)"
+      assert shape(map, depth: 0) == "map(1)"
+      assert shape([map]) == "list"
+      assert shape(%Wrapper{reason: map}) == "Shoddy.TermsTest.Wrapper"
+      assert shape(%Wrapper{reason: [map]}) == "Shoddy.TermsTest.Wrapper"
+      assert shape(%{__exception__: true, __struct__: "text"}) == "map(2)"
+    end
+
     test "raises ArgumentError for a wrong option" do
       assert_raise ArgumentError, fn -> shape(:ok, limit: 3) end
       assert_raise ArgumentError, ~r/:fields option/, fn -> shape(:ok, fields: ["reason"]) end
