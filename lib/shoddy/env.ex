@@ -247,15 +247,29 @@ defmodule Shoddy.Env do
   # value. The option :hint comes after that text, on a new line.
   defp read(name, opts, parse, details \\ fn -> "" end) do
     hint = opts |> Keyword.fetch!(:hint) |> hint!()
-    raw = System.get_env(name)
+    convert(System.get_env(name), name, opts, hint, parse, details)
+  end
+
+  # This function is public only for the laws in `test/laws`. Lynx cannot
+  # translate `System.get_env/1`, so the caller reads the variable.
+  @doc false
+  @spec convert(
+          String.t() | nil,
+          String.t(),
+          keyword(),
+          String.t() | nil,
+          (String.t() -> {:ok, any()} | {:error, any()} | :absent),
+          (-> String.t())
+        ) :: any()
+  def convert(raw, name, opts, hint, parse, details) do
     text = String.trim(raw || "")
 
     case parse.(text) do
       _result when is_nil(raw) ->
-        default!(opts, "the environment variable #{inspect(name)} is not set", hint)
+        default!(opts, fn -> "the environment variable #{inspect(name)} is not set" end, hint)
 
       result when text == "" or result == :absent ->
-        default!(opts, "the environment variable #{inspect(name)} has no value: #{inspect(raw)}", hint)
+        default!(opts, fn -> "the environment variable #{inspect(name)} has no value: #{inspect(raw)}" end, hint)
 
       result ->
         value!(result, name, raw, details, hint)
@@ -269,7 +283,7 @@ defmodule Shoddy.Env do
   defp default!(opts, message, hint) do
     case Keyword.fetch(opts, :default) do
       {:ok, default} -> default
-      :error -> raise ArgumentError, message(message, hint)
+      :error -> raise ArgumentError, message(message.(), hint)
     end
   end
 
