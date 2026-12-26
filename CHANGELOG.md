@@ -277,3 +277,6 @@ The first release also contains these changes:
 - Correct `Shoddy.Terms.shape/2` for a map that has the key
   `:__exception__` and is not a struct. The function now shows the size of
   the map. Before, it raised `FunctionClauseError`.
+- Correct `Shoddy.Parse.uri/2` for text that is not valid UTF-8. The function
+  now returns `{:error, :not_a_uri}`. Before, it raised
+  `FunctionClauseError`.

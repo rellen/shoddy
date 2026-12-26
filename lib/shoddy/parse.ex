@@ -418,8 +418,8 @@ defmodule Shoddy.Parse do
 
   The function parses the text with `URI.new/1`. It returns these errors:
 
-  - `{:error, :not_a_uri}` for text that `URI.new/1` does not accept, for
-    example text with a space.
+  - `{:error, :not_a_uri}` for text that is not valid UTF-8, or that
+    `URI.new/1` does not accept, for example text with a space.
   - `{:error, :no_scheme}` for text without a scheme, such as `"localhost"`.
   - `{:error, :no_host}` for text without a host, such as `"localhost:5432"`
     or `"file:///tmp"`. In `"localhost:5432"`, the scheme is `"localhost"`.
@@ -480,12 +480,13 @@ defmodule Shoddy.Parse do
   defp string(text) when is_binary(text), do: {:ok, text}
   defp string(_other), do: {:error, :not_a_string}
 
-  # URI.new/1 returns the part of the text that is not correct. This function
-  # does not return that part, because a URL can contain a password.
+  # URI.new/1 raises for text that is not valid UTF-8. For other incorrect
+  # text, it returns the part that is not correct. This function does not
+  # return that part, because a URL can contain a password.
   defp new_uri(text) do
-    case URI.new(text) do
+    case String.valid?(text) && URI.new(text) do
       {:ok, uri} -> {:ok, uri}
-      {:error, _part} -> {:error, :not_a_uri}
+      _incorrect -> {:error, :not_a_uri}
     end
   end
 
