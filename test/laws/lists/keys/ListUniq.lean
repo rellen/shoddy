@@ -273,20 +273,6 @@ theorem Respects.all {test : Term → Bool} (respects : Respects test) {xs ys : 
     | nil => simp [SameAll] at same
     | cons y ys => simp [ih same.2, respects same.1]
 
-/-- Two functions that return the same keys agree on each element. -/
-theorem agree {f g : Term → Term} {xs keys : List Term} (first : SameAll (xs.map f) keys)
-    (second : SameAll (xs.map g) keys) : ∀ x ∈ xs, Same (f x) (g x) := by
-  induction xs generalizing keys with
-  | nil => simp
-  | cons x xs ih =>
-    cases keys with
-    | nil => simp [SameAll] at first
-    | cons key keys =>
-      intro y member
-      rcases List.mem_cons.mp member with rfl | member
-      · exact first.1.trans second.1.symm
-      · exact ih first.2 second.2 y member
-
 theorem SameAll.map {f g : Term → Term} {xs ys : List Term} (same : SameAll xs ys)
     (agree : ∀ x ∈ xs, ∀ y, Same x y → Same (f x) (g y)) : SameAll (xs.map f) (ys.map g) := by
   induction xs generalizing ys with

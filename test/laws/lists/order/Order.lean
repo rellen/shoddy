@@ -237,7 +237,8 @@ theorem equal_result (xs ys : List Term) :
   cases decide (Equal (.list xs) (.list ys)) <;> rfl
 
 theorem in_order_list (d : Dispatcher) (fn : Term) (le : Term → Term → Bool)
-    (tests : ∀ a b, d.pure fn #[a, b] = .ok (bool (le a b))) (xs : List Term) :
+    (xs : List Term)
+    (tests : ∀ a ∈ xs, ∀ b ∈ xs, d.pure fn #[a, b] = .ok (bool (le a b))) :
     Elixir.Shoddy.Lists.«pairs_in_order?/2» d (.list xs) fn = .ok (bool (chain le xs)) := by
   induction xs with
   | nil => simp [Elixir.Shoddy.Lists.«pairs_in_order?/2», chain]
@@ -245,13 +246,15 @@ theorem in_order_list (d : Dispatcher) (fn : Term) (le : Term → Term → Bool)
     cases xs with
     | nil => simp [Elixir.Shoddy.Lists.«pairs_in_order?/2», chain]
     | cons y ys =>
-      cases ordered : le x y <;> simp [Elixir.Shoddy.Lists.«pairs_in_order?/2», tests, ordered, ih, chain]
+      have first := tests x (.head _) y (.tail _ (.head _))
+      have rest := ih fun a one b two => tests a (.tail _ one) b (.tail _ two)
+      cases ordered : le x y <;> simp [Elixir.Shoddy.Lists.«pairs_in_order?/2», first, ordered, rest, chain]
 
 theorem sorted_ascending (depth : Nat) (xs : List Term) :
     Elixir.Shoddy.Lists.«sorted?/2» (table (depth + 1)) (.list xs) (.atom "asc") =
       .ok (bool (decide (Alike (Term.sort xs) xs))) := by
-  have tested := in_order_list (table (depth + 1)) (.function true "erlang" "=<" 2 #[]) Term.sortLE
-    (fun a b => by cases order : Term.sortLE a b <;> simp only [Term.sortLE] at order <;> simp [Elixir.Shoddy.Lists.«erlang:=</2», «=</2», order]) xs
+  have tested := in_order_list (table (depth + 1)) (.function true "erlang" "=<" 2 #[]) Term.sortLE xs
+    (fun a _ b _ => by cases order : Term.sortLE a b <;> simp only [Term.sortLE] at order <;> simp [Elixir.Shoddy.Lists.«erlang:=</2», «=</2», order])
   have ordered := (chain_iff Term.sortLE_trans xs).trans (sort_alike (.refl xs)).symm
   have equal : chain Term.sortLE xs = decide (Alike (Term.sort xs) xs) := by simp [← ordered]
   rw [equal] at tested
@@ -264,9 +267,9 @@ theorem sorted_ascending (depth : Nat) (xs : List Term) :
 theorem sorted_descending (depth : Nat) (xs : List Term) :
     Elixir.Shoddy.Lists.«sorted?/2» (table (depth + 1)) (.list xs) (.atom "desc") =
       .ok (bool (decide (Alike (Term.sort xs).reverse xs))) := by
-  have tested := in_order_list (table (depth + 1)) (.function true "erlang" ">=" 2 #[]) (fun a b => Term.sortLE b a)
-    (fun a b => by
-      cases order : Term.sortLE b a <;> simp only [Term.sortLE] at order <;> simp [Elixir.Shoddy.Lists.«erlang:>=/2», «>=/2_eq», «=</2», order]) xs
+  have tested := in_order_list (table (depth + 1)) (.function true "erlang" ">=" 2 #[]) (fun a b => Term.sortLE b a) xs
+    (fun a _ b _ => by
+      cases order : Term.sortLE b a <;> simp only [Term.sortLE] at order <;> simp [Elixir.Shoddy.Lists.«erlang:>=/2», «>=/2_eq», «=</2», order])
   have ordered := chain_iff (le := fun a b => Term.sortLE b a) (fun a b c first second =>
     Term.sortLE_trans c b a second first) xs
   have reversed : xs.Pairwise (fun a b => Term.sortLE b a = true) ↔ Term.Ascending xs.reverse := List.pairwise_reverse.symm

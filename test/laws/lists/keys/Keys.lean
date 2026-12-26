@@ -2,6 +2,7 @@ module
 
 public import ListUniq
 public import ListEnum
+public import ListFilter
 public import Elixir.Shoddy.ListsLawsTest
 
 @[expose] public section
@@ -37,18 +38,6 @@ theorem uniq_list (depth : Nat) (xs : List Term) :
           ih entries marked]
   have start := loop [] (by simp [Term.mapLookup])
   simp [Elixir.Enum.«uniq/1», Elixir.Enum.«uniq_by/2», start, show has [] = fun _ => false from rfl]
-
-theorem filter_list (d : Dispatcher) (fn : Term) (test : Term → Bool) (xs : List Term)
-    (decides : Decides d fn test xs) :
-    Elixir.Enum.«filter/2» d (.list xs) fn = .ok (.list (xs.filter test)) := by
-  have loop : Elixir.Enum.«filter_list/2» d (.list xs) fn = .ok (.list (xs.filter test)) := by
-    induction xs with
-    | nil => rfl
-    | cons x xs ih =>
-      have rest := ih fun y member => decides y (.tail _ member)
-      have first := decides x (.head _)
-      cases kept : test x <;> simp_all [Elixir.Enum.«filter_list/2»]
-  simp [Elixir.Enum.«filter/2», loop]
 
 theorem all_list (d : Dispatcher) (fn : Term) (test : Term → Bool) (xs : List Term)
     (decides : Decides d fn test xs) :

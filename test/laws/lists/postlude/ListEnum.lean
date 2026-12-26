@@ -1,6 +1,6 @@
 module
 
-public import ListMap
+public import ListCount
 public import Elixir.Shoddy.Lists
 
 @[expose] public section
@@ -8,10 +8,6 @@ public import Elixir.Shoddy.Lists
 namespace ListTerms
 
 open Lynx Erlang.erlang
-
-/-- The function returns the boolean `test` of each element of the list. -/
-def Decides (d : Dispatcher) (fn : Term) (test : Term → Bool) (xs : List Term) : Prop :=
-  ∀ x ∈ xs, d.pure fn #[x] = .ok (bool (test x))
 
 theorem reject_list (d : Dispatcher) (fn : Term) (test : Term → Bool) (xs : List Term)
     (decides : Decides d fn test xs) :
@@ -29,28 +25,6 @@ theorem member_list (d : Dispatcher) (x : Term) (xs : List Term) :
     Elixir.Enum.«__in__/2» d x (.list xs) = .ok (bool (decide (∃ y ∈ xs, Same y x))) := by
   simp only [Elixir.Enum.«__in__/2», «is_list/1_list», Lynx.Except.guard_ok, Erlang.lists.«member/2_list»]
   by_cases found : ∃ y ∈ xs, Same y x <;> simp only [Same] at found ⊢ <;> simp [found]
-
-theorem count_list (depth : Nat) (fn : Term) (test : Term → Bool) (xs : List Term)
-    (decides : Decides (.ofTable Erlang.program.fun_table depth) fn test xs) :
-    Elixir.Enum.«count/2» (.ofTable Erlang.program.fun_table (depth + 1)) (.list xs) fn =
-      .ok (.integer (xs.countP test)) := by
-  have loop (offset : Nat) : Elixir.Enum.«-count/2-lists^foldl/2-/3»
-      (.ofTable Erlang.program.fun_table (depth + 1)) (.list xs) (.integer offset)
-      (.function false "Elixir.Enum" "-count/2-fun-0-" 2 #[fn]) =
-        .ok (.integer (xs.countP test + offset : Nat)) := by
-    induction xs generalizing offset with
-    | nil => simp [Elixir.Enum.«-count/2-lists^foldl/2-/3», «is_function/2»]
-    | cons x xs ih =>
-      have rest := ih fun y member => decides y (.tail _ member)
-      have first := decides x (.head _)
-      cases kept : test x
-      · simp [Elixir.Enum.«-count/2-lists^foldl/2-/3», Elixir.Enum.«-count/2-fun-0-/3», first, kept, rest]
-      · have next := rest (offset + 1)
-        simp [Elixir.Enum.«-count/2-lists^foldl/2-/3», Elixir.Enum.«-count/2-fun-0-/3», first, kept] at next ⊢
-        rw [next]
-        simp
-        omega
-  simpa [Elixir.Enum.«count/2»] using loop 0
 
 theorem find_list (d : Dispatcher) (fn : Term) (test : Term → Bool) (xs : List Term)
     (decides : Decides d fn test xs) :
