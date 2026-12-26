@@ -59,10 +59,13 @@ theorem lookup_last {pairs : List (Term × Term)} (distinct : Distinct (pairs.ma
   rw [Term.mapLookup_mapPutAll, lookup_reverse distinct]
   simp [show Term.mapLookup [] key = none from rfl]
 
+theorem get_default (entries : List (Term × Term)) (key other : Term) :
+    Elixir.Map.«get/3» (.map entries) key other = .ok ((Term.mapLookup entries key).getD other) := by
+  cases found : Term.mapLookup entries key <;> simp [Elixir.Map.«get/3», Term.getMapKeys_single, found]
+
 theorem get_map (entries : List (Term × Term)) (key : Term) :
     Elixir.Map.«get/2» (.map entries) key = .ok ((Term.mapLookup entries key).getD (.atom "nil")) := by
-  cases found : Term.mapLookup entries key <;>
-    simp [Elixir.Map.«get/2», Elixir.Map.«get/3», Term.getMapKeys_single, found]
+  simp only [Elixir.Map.«get/2», get_default]
 
 theorem keyed_list (depth : Nat) (fn : Term) (f : Term → Term) (xs : List Term)
     (returns : Returns (table (depth + 1)) fn f xs) :
@@ -182,6 +185,36 @@ theorem returned_key {d : Dispatcher} {fn x key : Term}
 /-- The elements that have a key that is not `nil`. -/
 def withKey (f : Term → Term) (xs : List Term) : List Term := xs.filter fun x => !isNil (f x)
 
+/-- The term is a pair whose key is `nil`. -/
+def missing : Term → Bool
+  | .tuple ⟨[.atom "nil", _]⟩ => true
+  | _ => false
+
+theorem missing_pair (key x : Term) : missing (.tuple #[key, x]) = isNil key := by
+  by_cases absent : key = .atom "nil"
+  · simp [missing, isNil, absent]
+  · simp only [missing, isNil, same_atom, absent, decide_false]
+    split
+    · rename_i shape
+      simp at shape
+      exact absurd shape.1 absent
+    · rfl
+
+theorem with_key_pairs (d : Dispatcher) (mapper rejecter : Term) (f : Term → Term) (xs : List Term)
+    (arity : «is_function/2» mapper (.integer 1) = .ok (.atom "true"))
+    (maps : Returns d mapper (fun x => .tuple #[f x, x]) xs)
+    (rejects : ∀ pair, d.pure rejecter #[pair] = .ok (bool (missing pair))) :
+    (do
+      let pairs ← Elixir.Enum.«map/2» d (.list xs) mapper
+      Elixir.Enum.«reject/2» d pairs rejecter) = .ok (pairList (keyed f (withKey f xs))) := by
+  have rejected := reject_list d rejecter missing (xs.map fun x => .tuple #[f x, x]) fun pair _ => rejects pair
+  have kept : (xs.map fun x => .tuple #[f x, x]).filter (!missing ·) =
+      (keyed f (withKey f xs)).map fun pair => .tuple #[pair.1, pair.2] := by
+    simp [List.filter_map, Function.comp_def, missing_pair, keyed, withKey]
+  rw [kept] at rejected
+  rw [map_list d mapper _ xs arity maps]
+  exact rejected
+
 theorem keyed_index (depth : Nat) (fn : Term) (f : Term → Term) (xs : List Term)
     (returns : Returns (table depth) fn f xs) (distinct : Distinct ((withKey f xs).map f)) :
     (do
@@ -191,35 +224,19 @@ theorem keyed_index (depth : Nat) (fn : Term) (f : Term → Term) (xs : List Ter
         (.function false "Elixir.Shoddy.Lists" "-join_by/4-fun-0-" 1 #[])
       Elixir.Shoddy.Lists.«index_pairs!/1» (table (depth + 1)) kept) =
         .ok (.map (Term.mapPutAll [] (keyed f (withKey f xs)))) := by
-  have built := map_list (table (depth + 1)) (.function false "Elixir.Shoddy.Lists" "-join_by/4-fun-1-" 1 #[fn])
-    (fun x => .tuple #[f x, x]) xs rfl (fun x member => by
+  have kept := with_key_pairs (table (depth + 1)) (.function false "Elixir.Shoddy.Lists" "-join_by/4-fun-1-" 1 #[fn])
+    (.function false "Elixir.Shoddy.Lists" "-join_by/4-fun-0-" 1 #[]) f xs rfl (fun x member => by
       have called := returns x member
       simp only [table] at called
       simp [Elixir.Shoddy.Lists.«-join_by/4-fun-1-/2», called])
-  let missing : Term → Bool := fun pair => match pair with
-    | .tuple ⟨[.atom "nil", _]⟩ => true
-    | _ => false
-  have test (x : Term) : missing (.tuple #[f x, x]) = isNil (f x) := by
-    by_cases absent : f x = .atom "nil"
-    · simp [missing, isNil, absent]
-    · simp only [missing, isNil, same_atom, absent, decide_false]
-      split
-      · rename_i shape
-        simp at shape
-        exact absurd shape.1 absent
-      · rfl
-  have rejected := reject_list (table (depth + 1)) (.function false "Elixir.Shoddy.Lists" "-join_by/4-fun-0-" 1 #[])
-    missing (xs.map fun x => .tuple #[f x, x]) (fun pair _ => by
+    (fun pair => by
       simp only [Erlang.program.«Elixir.Shoddy.Lists:-join_by/4-fun-0-/1».pure,
         Elixir.Shoddy.Lists.«-join_by/4-fun-0-/1», missing]
       split <;> simp_all)
-  have kept : (xs.map fun x => .tuple #[f x, x]).filter (!missing ·) =
-      (keyed f (withKey f xs)).map fun pair => .tuple #[pair.1, pair.2] := by
-    simp [List.filter_map, Function.comp_def, test, keyed, withKey]
-  rw [kept] at rejected
   have indexed := index_distinct (table (depth + 1)) (pairs := keyed f (withKey f xs)) (by rwa [keyed_keys])
-  simp only [pairList] at indexed
-  simp only [built, rejected, indexed, Lynx.Except.ok_bind]
+  simp only [Lynx.Except.bind_eq_ok] at kept ⊢
+  obtain ⟨pairs, mapped, rejected⟩ := kept
+  exact ⟨pairs, mapped, _, rejected, indexed⟩
 
 theorem lookup_with_key (f : Term → Term) (xs : List Term) (key : Term) :
     Term.mapLookup (keyed f (withKey f xs)) key =

@@ -1,3 +1,14 @@
+# `Enum.group_by/3` has an old clause that calls the module `:Dict`. That module
+# does not exist, and the translation stops if it cannot find a module. The laws
+# cut off this module, so Lean proves that no law reaches it. Two test files
+# cannot define the same module, so define this module only here.
+defmodule :Dict do
+  @moduledoc false
+  use Lynx.Recorder
+
+  def update(dict, _key, _initial, _fun), do: dict
+end
+
 defmodule Shoddy.ListsLawsTest do
   # The file laws_test.exs tells how a law operates, and why this module is not
   # async.
@@ -23,12 +34,36 @@ defmodule Shoddy.ListsLawsTest do
 
   def find_by(list, key_fun, key), do: Enum.find(list, &(key_fun.(&1) === key))
 
+  def with_key(list, key_fun, key), do: Enum.filter(list, &(key_fun.(&1) === key))
+
   def index?(list, index), do: is_integer(index) and index >= 0 and index < length(list)
+
+  def key_fun({_direction, fun}), do: fun
+  def key_fun(fun), do: fun
+
+  def key?({direction, fun}), do: direction in [:asc, :desc] and is_function(fun, 1)
+  def key?(fun), do: is_function(fun, 1)
+
+  def key_values(element, keys), do: Enum.map(keys, &key_fun(&1).(element))
+
+  # The translation does not load modules, so this function does not accept a
+  # key with a module. The argument `values` limits a law to key functions that
+  # return for each element of the list.
+  def sortable?(list, keys, values) do
+    is_list(list) and match?([_ | _], keys) and Enum.all?(keys, &key?/1) and
+      Enum.map(list, &key_values(&1, keys)) === values
+  end
+
+  def in_order?(list, keys), do: Lists.sorted?(list, &(Lists.compare_by_keys(&1, &2, keys) !== :gt))
+
+  def equal_by_keys(list, element, keys), do: Enum.filter(list, &(Lists.compare_by_keys(&1, element, keys) === :eq))
+
+  def count(list, element), do: Enum.count(list, &(&1 === element))
 
   @tag timeout: 300_000
   laws "elements" do
     prelude("lists/prelude")
-    postlude(["lists/map", "lists/postlude", "lists/elements"])
+    postlude(["lists/map", "lists/count", "lists/postlude", "lists/elements"])
     cutoff_impls(Enumerable, except: [List])
     cutoff(IO)
     cutoff(&Kernel.inspect/2)
@@ -341,8 +376,9 @@ defmodule Shoddy.ListsLawsTest do
   @tag timeout: 300_000
   laws "keys" do
     prelude("lists/prelude")
-    postlude(["lists/map", "lists/postlude", "lists/keys"])
+    postlude(["lists/map", "lists/count", "lists/filter", "lists/postlude", "lists/keys"])
     cutoff_impls(Enumerable, except: [List])
+    cutoff(:Dict)
     cutoff(IO)
     cutoff(&Kernel.inspect/2)
     cutoff(&ArgumentError.exception/1)
@@ -716,12 +752,91 @@ defmodule Shoddy.ListsLawsTest do
       simp [«join_by_finds_partner:ensures/6», Elixir.Shoddy.Lists.«join_by/4», left_arity, right_arity, mapped, rejected, indexed, joined, expected]
       """
     )
+
+    law(duplicates_by_groups_elements_with_repeated_key(list, key_fun, keys, key),
+      requires: is_function(key_fun, 1) and is_list(list) and Enum.map(list, key_fun) === keys,
+      ensures:
+        Map.fetch(Lists.duplicates_by(list, key_fun), key) ===
+          case with_key(list, key_fun, key) do
+            [_, _ | _] = elements -> {:ok, elements}
+            _ -> :error
+          end,
+      proof: ~LEAN"""
+      obtain ⟨bound, returned⟩ := requires
+      have shape (depth : Nat) (deep : bound ≤ depth) := returned depth deep
+      simp only [Lynx.apply_eq, «duplicates_by_groups_elements_with_repeated_key:requires/4», Lynx.Term.true, Lynx.Except.andAlso_eq_true] at shape
+      obtain ⟨xs, rfl, -⟩ := ListTerms.mapped (shape bound (Nat.le_refl _)).1.2 (shape bound (Nat.le_refl _)).2
+      refine ⟨bound + xs.length + 1, fun depth deep => ?_⟩
+      obtain ⟨depth, rfl⟩ := Nat.exists_eq_add_of_le' (Nat.le_of_add_left_le deep)
+      obtain ⟨⟨arity, listed⟩, mapped⟩ := shape depth (by omega)
+      obtain ⟨ys, same, returns, -⟩ := ListTerms.mapped listed mapped
+      obtain rfl := ListTerms.list_inj same
+      obtain ⟨kept, repeated, looked⟩ := ListTerms.duplicates_by_list depth key_fun _ xs arity returns (by omega)
+      have chosen := ListTerms.with_key_list depth key_fun key _ xs returns
+      have found := looked key
+      generalize ListTerms.group (ListTerms.result (ListTerms.table depth) key_fun) key xs = elements at chosen found
+      rcases elements with _ | ⟨x, _ | ⟨y, elements⟩⟩ <;> simp at chosen found <;>
+        simp [«duplicates_by_groups_elements_with_repeated_key:ensures/4», repeated, chosen, Erlang.maps.«find/2», found]
+      """
+    )
+
+    law(group_join_by_finds_partners(left, right, left_key, right_key, left_keys, right_keys),
+      requires:
+        is_function(left_key, 1) and is_function(right_key, 1) and is_list(left) and is_list(right) and
+          Enum.map(left, left_key) === left_keys and Enum.map(right, right_key) === right_keys,
+      ensures:
+        Lists.group_join_by(left, right, left_key, right_key) ===
+          Enum.map(left, fn element ->
+            key = left_key.(element)
+            {element, if(key === nil, do: [], else: with_key(right, right_key, key))}
+          end),
+      proof: ~LEAN"""
+      obtain ⟨bound, returned⟩ := requires
+      refine ⟨bound + 2, fun depth deep => ?_⟩
+      obtain ⟨depth, rfl⟩ := Nat.exists_eq_add_of_le' (Nat.le_of_add_left_le deep)
+      have outer := returned (depth + 1) (by omega)
+      have inner := returned depth (by omega)
+      simp only [Lynx.apply_eq, «group_join_by_finds_partners:requires/6», Lynx.Term.true, Lynx.Except.andAlso_eq_true] at outer inner
+      obtain ⟨⟨⟨⟨⟨left_arity, right_arity⟩, left_listed⟩, right_listed⟩, lefts⟩, rights⟩ := outer
+      obtain ⟨xs, rfl, left_returns, -⟩ := ListTerms.mapped left_listed lefts
+      obtain ⟨ys, rfl, right_returns, same⟩ := ListTerms.mapped right_listed rights
+      obtain ⟨keys, rfl, all⟩ := ListTerms.list_of_same same
+      obtain ⟨zs, equal, right_returns', same'⟩ := ListTerms.mapped right_listed inner.2
+      obtain rfl := ListTerms.list_inj equal
+      have agree := ListTerms.agree all (ListTerms.same_list.mp same')
+      obtain ⟨entries, grouped, looked⟩ := ListTerms.joined_groups (depth + 1) right_key _ ys right_returns
+      let right := ListTerms.result (ListTerms.table (depth + 1)) right_key
+      let partners (x : Lynx.Term) : Lynx.Term :=
+        let key := ListTerms.result (ListTerms.table (depth + 1)) left_key x
+        .tuple #[x, .list (if ListTerms.isNil key then [] else ListTerms.group right key ys)]
+      have joined := ListTerms.map_list (ListTerms.table (depth + 2))
+        (.function false "Elixir.Shoddy.Lists" "-group_join_by/4-fun-4-" 1 #[.map entries, left_key]) partners xs rfl (fun x member => by
+          have called := left_returns x member
+          have found := looked (ListTerms.result (ListTerms.table (depth + 1)) left_key x)
+          simp [Elixir.Shoddy.Lists.«-group_join_by/4-fun-4-/3», called, ListTerms.get_default, found, partners, right])
+      have expected := ListTerms.map_list (ListTerms.table (depth + 2))
+        (.function false "Elixir.Shoddy.ListsLawsTest" "-group_join_by_finds_partners:ensures/6-fun-0-" 1
+          #[.list ys, left_key, right_key]) partners xs rfl (fun x member => by
+          have called := left_returns x member
+          let key := ListTerms.result (ListTerms.table (depth + 1)) left_key x
+          have chosen := ListTerms.with_key_list depth right_key key _ ys right_returns'
+          have equal : ListTerms.group (ListTerms.result (ListTerms.table depth) right_key) key ys = ListTerms.group right key ys :=
+            List.filter_congr fun y member => by simp [(agree y member).left, right]
+          rw [equal] at chosen
+          by_cases absent : ListTerms.Same key (.atom "nil") <;> simp only [key] at absent chosen <;>
+            simp [«-group_join_by_finds_partners:ensures/6-fun-0-/4», called, ListTerms.exact, absent, chosen, partners, ListTerms.isNil])
+      simp only [ListTerms.table, Lynx.Except.bind_eq_ok] at grouped
+      obtain ⟨pairs, mapped, kept, rejected, grouped⟩ := grouped
+      simp [«group_join_by_finds_partners:ensures/6», Elixir.Shoddy.Lists.«group_join_by/4», left_arity, right_arity, mapped, rejected,
+        grouped, joined, expected]
+      """
+    )
   end
 
   @tag timeout: 300_000
   laws "order" do
-    prelude("lists/prelude")
-    postlude(["lists/map", "lists/order"])
+    prelude(["lists/prelude", "lists/stable"])
+    postlude(["lists/map", "lists/count", "lists/filter", "lists/order", "lists/sort"])
     cutoff_impls(Enumerable, except: [List])
     cutoff(&Kernel.inspect/2)
     cutoff(&ArgumentError.exception/1)
@@ -730,7 +845,8 @@ defmodule Shoddy.ListsLawsTest do
     cutoff(&Enum.map_range/4)
     cutoff(&Enum.reduce_range/5)
     cutoff(&Enum.sort_merge/3)
-    cutoff(&:lists.sort/2)
+    cutoff(&:lists.keysplit_1/8)
+    cutoff(&:lists.keysplit_2/8)
 
     # The law uses `==/2`, because `Enum.sort/2` with `:desc` can change the
     # order of 0.0 and -0.0.
@@ -819,6 +935,104 @@ defmodule Shoddy.ListsLawsTest do
       simp only [Elixir.Shoddy.Lists.«key_values/2», Lynx.Except.pure_eq_ok, planned, one, two, Lynx.Except.ok_bind, backward] at back
       cases order <;> simp only [ListTerms.orderTerm, Ordering.swap] at there back <;>
         simp [«compare_by_keys_antisymmetric:ensures/3», there, back, «opposite/1»]
+      """
+    )
+
+    law(sort_by_keys_puts_list_in_order(list, keys, values),
+      requires: sortable?(list, keys, values),
+      ensures: in_order?(Lists.sort_by_keys(list, keys), keys),
+      proof: ~LEAN"""
+      obtain ⟨bound, returned⟩ := requires
+      have returned (depth : Nat) (deep : bound ≤ depth) := returned depth deep
+      simp only [Lynx.apply_eq, «sort_by_keys_puts_list_in_order:requires/3», Lynx.Term.true] at returned
+      obtain ⟨xs, specs, rfl, rfl, some, accepted, steady⟩ := ListTerms.sortable_list returned
+      refine ⟨bound + 3 * xs.length + 3, fun depth deep => ?_⟩
+      obtain ⟨depth, rfl⟩ := Nat.exists_eq_add_of_le' (Nat.le_of_add_left_le deep)
+      obtain ⟨ys, sorted, ordered, stable⟩ := ListTerms.sort_by_keys_list depth some accepted (steady depth (by omega)).1 (by omega)
+      have order := ListTerms.fits_order (ListTerms.valueAt depth) specs
+      have inside (y : Lynx.Term) (member : y ∈ ys) : y ∈ xs := (stable.perm order).mem_iff.mp member
+      have tested := ListTerms.in_order_keys (depth + 1) some accepted (xs := ys)
+        fun y member => (steady (depth + 1) (by omega)).1 y (inside y member)
+      rw [(ListTerms.chain_fits _ _ _).mpr (ListTerms.Steady.ordered steady (by omega) (by omega) inside ordered)] at tested
+      simp [«sort_by_keys_puts_list_in_order:ensures/3», sorted, tested]
+      """
+    )
+
+    law(sort_by_keys_keeps_order_of_equal_elements(list, keys, element, values),
+      requires: sortable?([element | list], keys, values),
+      ensures: equal_by_keys(Lists.sort_by_keys(list, keys), element, keys) === equal_by_keys(list, element, keys),
+      proof: ~LEAN"""
+      obtain ⟨bound, returned⟩ := requires
+      have returned (depth : Nat) (deep : bound ≤ depth) := returned depth deep
+      simp only [Lynx.apply_eq, «sort_by_keys_keeps_order_of_equal_elements:requires/4», Lynx.Term.true] at returned
+      obtain ⟨all, specs, same, rfl, some, accepted, steady⟩ := ListTerms.sortable_list returned
+      obtain ⟨xs, rfl, rfl⟩ : ∃ xs, list = .list xs ∧ all = element :: xs := by
+        cases all <;> simp at same
+        exact ⟨_, same.2, by rw [same.1]⟩
+      refine ⟨bound + 3 * xs.length + 3, fun depth deep => ?_⟩
+      obtain ⟨depth, rfl⟩ := Nat.exists_eq_add_of_le' (Nat.le_of_add_left_le deep)
+      obtain ⟨ys, sorted, ordered, stable⟩ := ListTerms.sort_by_keys_list depth some accepted
+        (fun x member => (steady depth (by omega)).1 x (.tail _ member)) (by omega)
+      have order := ListTerms.fits_order (ListTerms.valueAt depth) specs
+      have agree (x : Lynx.Term) (member : x ∈ xs) : ListTerms.tied (ListTerms.fits (ListTerms.valueAt (depth + 1)) specs) element x =
+          ListTerms.tied (ListTerms.fits (ListTerms.valueAt depth) specs) element x := by
+        simp only [ListTerms.tied, ListTerms.Steady.fits steady (one := depth + 1) (two := depth) (by omega) (by omega)
+          (.head _) (List.mem_cons_of_mem _ member), ListTerms.Steady.fits steady (one := depth + 1) (two := depth)
+          (by omega) (by omega) (List.mem_cons_of_mem _ member) (.head _)]
+      have inside (y : Lynx.Term) (member : y ∈ ys) : y ∈ xs := (stable.perm order).mem_iff.mp member
+      have answers := (steady (depth + 1) (by omega)).1
+      have first := ListTerms.equal_keys (depth + 1) some accepted answers
+      have second := ListTerms.equal_keys (depth + 1) (xs := ys) some accepted fun x member =>
+        answers x ((List.mem_cons.mp member).elim (fun same => same ▸ .head _) fun member => .tail _ (inside x member))
+      rw [List.filter_congr agree] at first
+      rw [List.filter_congr fun x member => agree x (inside x member), stable element] at second
+      simp [«sort_by_keys_keeps_order_of_equal_elements:ensures/4», sorted, first, second]
+      """
+    )
+
+    law(sort_by_keys_keeps_each_element(list, keys, values, element),
+      requires: sortable?(list, keys, values),
+      ensures: count(Lists.sort_by_keys(list, keys), element) === count(list, element),
+      proof: ~LEAN"""
+      obtain ⟨bound, returned⟩ := requires
+      have returned (depth : Nat) (deep : bound ≤ depth) := returned depth deep
+      simp only [Lynx.apply_eq, «sort_by_keys_keeps_each_element:requires/4», Lynx.Term.true] at returned
+      obtain ⟨xs, specs, rfl, rfl, some, accepted, steady⟩ := ListTerms.sortable_list returned
+      refine ⟨bound + 3 * xs.length + 3, fun depth deep => ?_⟩
+      obtain ⟨depth, rfl⟩ := Nat.exists_eq_add_of_le' (Nat.le_of_add_left_le deep)
+      obtain ⟨ys, sorted, ordered, stable⟩ := ListTerms.sort_by_keys_list depth some accepted (steady depth (by omega)).1 (by omega)
+      have order := ListTerms.fits_order (ListTerms.valueAt depth) specs
+      simp [«sort_by_keys_keeps_each_element:ensures/4», sorted, ListTerms.count_element, (stable.perm order).countP_eq]
+      """
+    )
+
+    law(sort_by_keys_keeps_list_in_order(list, keys, values),
+      requires: sortable?(list, keys, values),
+      ensures: Lists.sort_by_keys(list, keys) === list === in_order?(list, keys),
+      proof: ~LEAN"""
+      obtain ⟨bound, returned⟩ := requires
+      have returned (depth : Nat) (deep : bound ≤ depth) := returned depth deep
+      simp only [Lynx.apply_eq, «sort_by_keys_keeps_list_in_order:requires/3», Lynx.Term.true] at returned
+      obtain ⟨xs, specs, rfl, rfl, some, accepted, steady⟩ := ListTerms.sortable_list returned
+      refine ⟨bound + 3 * xs.length + 3, fun depth deep => ?_⟩
+      obtain ⟨depth, rfl⟩ := Nat.exists_eq_add_of_le' (Nat.le_of_add_left_le deep)
+      obtain ⟨ys, sorted, ordered, stable⟩ := ListTerms.sort_by_keys_list depth some accepted (steady depth (by omega)).1 (by omega)
+      have order := ListTerms.fits_order (ListTerms.valueAt depth) specs
+      have tested := ListTerms.in_order_keys (depth + 1) some accepted (steady (depth + 1) (by omega)).1
+      have elements := ListTerms.canonical_elements canonical_list
+      have equal : ListTerms.Same (.list ys) (.list xs) ↔
+          ListTerms.chain (ListTerms.fits (ListTerms.valueAt (depth + 1)) specs) xs = true := by
+        rw [ListTerms.chain_fits]
+        constructor
+        · intro same
+          have same := ListTerms.same_canonical (fun y member => elements y ((stable.perm order).mem_iff.mp member)) elements
+            (ListTerms.same_list.mp same)
+          exact ListTerms.Steady.ordered steady (by omega) (by omega) (fun _ => id) (same ▸ ordered)
+        · intro kept
+          rw [stable.unique order ordered (ListTerms.Steady.ordered steady (by omega) (by omega) (fun _ => id) kept)]
+          simp
+      cases ordered : ListTerms.chain (ListTerms.fits (ListTerms.valueAt (depth + 1)) specs) xs <;> rw [ordered] at tested equal <;>
+        simp [«sort_by_keys_keeps_list_in_order:ensures/3», sorted, tested, ListTerms.exact, equal]
       """
     )
   end

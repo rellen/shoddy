@@ -115,4 +115,18 @@ theorem SameAll.filter {test : Term → Bool} (respects : ∀ {x y}, Same x y �
 theorem isNil_respects {x y : Term} (same : Same x y) : isNil x = isNil y := by
   simp [isNil, same.left]
 
+/-- Two functions that return the same keys agree on each element. -/
+theorem agree {f g : Term → Term} {xs keys : List Term} (first : SameAll (xs.map f) keys)
+    (second : SameAll (xs.map g) keys) : ∀ x ∈ xs, Same (f x) (g x) := by
+  induction xs generalizing keys with
+  | nil => simp
+  | cons x xs ih =>
+    cases keys with
+    | nil => simp [SameAll] at first
+    | cons key keys =>
+      intro y member
+      rcases List.mem_cons.mp member with rfl | member
+      · exact first.1.trans second.1.symm
+      · exact ih first.2 second.2 y member
+
 end ListTerms
