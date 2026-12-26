@@ -69,13 +69,17 @@ defmodule Shoddy.Tests do
     end
   end
 
+  # A `receive` raises for a higher timeout.
+  defguardp is_timeout(timeout) when timeout in 0..4_294_967_295
+
   @doc """
   Waits until a process stops, and returns its exit reason.
 
-  The timeout is a number of milliseconds. After the timeout, the function
-  raises `ExUnit.AssertionError`. For a process that stopped before the
-  call, the function returns `:noproc`. For such a process, use a timeout of
-  1 or more. With a timeout of 0, the function can raise before it gets the
+  The timeout is a number of milliseconds from 0 to 4_294_967_295, which is
+  approximately 50 days. After the timeout, the function raises
+  `ExUnit.AssertionError`. For a process that stopped before the call, the
+  function returns `:noproc`. For such a process, use a timeout of 1 or
+  more. With a timeout of 0, the function can raise before it gets the
   message that the process stopped.
 
   ## Examples
@@ -85,8 +89,8 @@ defmodule Shoddy.Tests do
       Shoddy.Tests.await_down(pid)
       #=> :normal
   """
-  @spec await_down(pid(), non_neg_integer()) :: term()
-  def await_down(pid, timeout \\ 100) when is_pid(pid) and is_integer(timeout) and timeout >= 0 do
+  @spec await_down(pid(), 0..4_294_967_295) :: term()
+  def await_down(pid, timeout \\ 100) when is_pid(pid) and is_timeout(timeout) do
     pid |> Process.monitor() |> await_down(pid, timeout)
   end
 
@@ -119,8 +123,8 @@ defmodule Shoddy.Tests do
       Shoddy.Tests.kill_and_wait(pid)
       #=> :killed
   """
-  @spec kill_and_wait(pid(), non_neg_integer()) :: term()
-  def kill_and_wait(pid, timeout \\ 100) when is_pid(pid) and is_integer(timeout) and timeout >= 0 do
+  @spec kill_and_wait(pid(), 0..4_294_967_295) :: term()
+  def kill_and_wait(pid, timeout \\ 100) when is_pid(pid) and is_timeout(timeout) do
     ref = Process.monitor(pid)
     Process.exit(pid, :kill)
     await_down(ref, pid, timeout)

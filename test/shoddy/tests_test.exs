@@ -166,6 +166,7 @@ defmodule Shoddy.TestsTest do
       assert_raise FunctionClauseError, fn -> apply(&await_down/1, [:name]) end
       assert_raise FunctionClauseError, fn -> apply(&await_down/2, [self(), -1]) end
       assert_raise FunctionClauseError, fn -> apply(&await_down/2, [self(), :infinity]) end
+      assert_raise FunctionClauseError, fn -> apply(&await_down/2, [self(), 4_294_967_296]) end
     end
   end
 
@@ -199,6 +200,16 @@ defmodule Shoddy.TestsTest do
         end)
 
       assert await_down(caller, 5000) == :killed
+    end
+
+    test "accepts the highest timeout, and does not kill the process for a higher timeout" do
+      pid = spawn(fn -> Process.sleep(:infinity) end)
+
+      assert_raise FunctionClauseError, fn -> kill_and_wait(pid, 4_294_967_296) end
+      assert Process.alive?(pid)
+
+      assert kill_and_wait(pid, 4_294_967_295) == :killed
+      assert await_down(pid, 4_294_967_295) == :noproc
     end
 
     test "raises FunctionClauseError for an argument of the wrong type" do

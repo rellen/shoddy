@@ -244,7 +244,7 @@ These functions compare two values with the strict equality operator
 | `FunctionClauseError` | Two values that are not both a `NaiveDateTime` or both a `DateTime` in UTC, for `Shoddy.DateTimes.stream/3`. |
 | `FunctionClauseError` | A `DateTime` in a time zone other than UTC, a `Time` or a `Date`, for `Shoddy.DateTimes.round/2`. |
 | `FunctionClauseError` | Three values that do not have the same type, or a value that is not a `Date`, a `Time`, a `NaiveDateTime` or a `DateTime`, for `Shoddy.DateTimes.between?/3` and `Shoddy.DateTimes.within?/3`. The last value of `Shoddy.DateTimes.within?/3` can also be `nil`. |
-| `FunctionClauseError` | A timeout that is not a non-negative integer, for `Shoddy.Tests.await_down/2` and `Shoddy.Tests.kill_and_wait/2`. |
+| `FunctionClauseError` | A timeout that is not an integer from 0 to 4_294_967_295, for `Shoddy.Tests.await_down/2` and `Shoddy.Tests.kill_and_wait/2`. |
 | `ArgumentError` | An unknown option, or an option value of the wrong type, for `Shoddy.coalesce/2`. |
 | `ArgumentError` | An unknown option, the options `:default` and `:default_lazy` together, or a `:default_lazy` that is not a function of arity 0, for `Shoddy.then_present/3`. |
 | `ArgumentError` | A part that is not a string or `nil`, or an unknown option, for `Shoddy.Strings.join_present/3`. |
