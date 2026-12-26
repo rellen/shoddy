@@ -317,6 +317,12 @@ defmodule Shoddy.ParseTest do
       end
     end
 
+    test "returns :not_a_uri for text that is not valid UTF-8" do
+      for text <- [<<128>>, "a" <> <<255>>, "https://example.com/" <> <<255>>, "https://" <> <<200>> <> "/a"] do
+        assert uri(text) == {:error, :not_a_uri}
+      end
+    end
+
     test "returns :scheme_not_allowed for a scheme that is not in :schemes" do
       assert uri("mysql://db/app", schemes: ["postgres"]) == {:error, :scheme_not_allowed}
       assert uri("http://db", schemes: []) == {:error, :scheme_not_allowed}
