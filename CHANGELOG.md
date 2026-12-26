@@ -280,3 +280,7 @@ The first release also contains these changes:
 - Correct `Shoddy.Parse.uri/2` for text that is not valid UTF-8. The function
   now returns `{:error, :not_a_uri}`. Before, it raised
   `FunctionClauseError`.
+- Correct `Shoddy.Tests.kill_and_wait/2` and `Shoddy.Tests.await_down/2` for
+  a timeout that is higher than 4_294_967_295 milliseconds. The functions
+  now raise `FunctionClauseError` first. Before, `kill_and_wait/2` killed the
+  process and then raised `ErlangError`.
