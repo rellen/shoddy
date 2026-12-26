@@ -58,4 +58,15 @@ theorem of_result {result : Term}
   rw [Except.orElse_eq_true] at test
   exact test.imp of_ok fun failed => of_error failed.2
 
+theorem shapes (value : Term) :
+    ((value = .atom "ok" ∨ ∃ inner, value = .tuple #[.atom "ok", inner]) ∨
+      (value = .atom "error" ∨ ∃ reason, value = .tuple #[.atom "error", reason])) ∨
+      (value ≠ .atom "ok" ∧ value ≠ .atom "error" ∧ (∀ inner, value ≠ .tuple ⟨[.atom "ok", inner]⟩) ∧
+        ∀ reason, value ≠ .tuple ⟨[.atom "error", reason]⟩) := by
+  by_cases result : (value = .atom "ok" ∨ ∃ inner, value = .tuple #[.atom "ok", inner]) ∨
+      (value = .atom "error" ∨ ∃ reason, value = .tuple #[.atom "error", reason])
+  · exact .inl result
+  · simp only [not_or, not_exists] at result
+    exact .inr ⟨result.1.1, result.2.1, result.1.2, result.2.2⟩
+
 end Results

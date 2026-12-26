@@ -17,6 +17,12 @@ defmodule Shoddy.ResultLawsTest do
     Result.map_error(ok, fun) === ok and Result.recover(ok, fun) === ok and Result.tap_error(ok, fun) === ok
   end
 
+  def message_argument(error) do
+    Result.unwrap!(error, &throw({:argument, &1}))
+  catch
+    {:argument, reason} -> reason
+  end
+
   laws "Result functions for one result" do
     postlude("result/results")
 
@@ -234,6 +240,172 @@ defmodule Shoddy.ResultLawsTest do
       rcases Results.of_result requires with (rfl | ⟨value, rfl⟩) | (rfl | ⟨reason, rfl⟩) <;>
         simp [«tap_ignores_return_value:ensures/2», «-tap_ignores_return_value:ensures/2-fun-0-/2»,
           «-tap_ignores_return_value:ensures/2-fun-1-/2», «tap_ok/2», «tap_error/2», Erlang.erlang.«is_function/2»]
+      """
+    )
+
+    # Lynx cannot translate the creation of an `ArgumentError`. Thus the next two laws tell only that an error result
+    # returns no value.
+    law(unwrap_returns_only_for_ok(result, value),
+      requires: Result.unwrap!(result) === value,
+      ensures: Result.ok?(result),
+      proof: ~LEAN"""
+      rcases Results.shapes result with ((rfl | ⟨inner, rfl⟩) | (rfl | ⟨reason, rfl⟩)) |
+        ⟨no_ok, no_error, no_value, no_reason⟩
+      case inr =>
+        unfold «unwrap_returns_only_for_ok:requires/2» Elixir.Shoddy.Result.«unwrap!/1» at requires
+        split at requires <;> simp_all
+      case inl.inr.inl => simp [«unwrap_returns_only_for_ok:requires/2», Elixir.Shoddy.Result.«unwrap!/1»,
+        Lynx.Except.bind_eq_ok] at requires
+      case inl.inr.inr => simp [«unwrap_returns_only_for_ok:requires/2», Elixir.Shoddy.Result.«unwrap!/1»,
+        Lynx.Except.bind_eq_ok] at requires
+      all_goals rfl
+      """
+    )
+
+    law(unwrap_with_message_returns_only_for_ok(result, message, value),
+      requires: Result.unwrap!(result, message) === value,
+      ensures: Result.ok?(result),
+      proof: ~LEAN"""
+      obtain ⟨bound, requires⟩ := requires
+      replace requires := requires bound (Nat.le_refl _)
+      rcases Results.shapes result with ((rfl | ⟨inner, rfl⟩) | (rfl | ⟨reason, rfl⟩)) |
+        ⟨no_ok, no_error, no_value, no_reason⟩
+      case inr =>
+        simp [«unwrap_with_message_returns_only_for_ok:requires/3», Elixir.Shoddy.Result.«unwrap!/2», *] at requires
+      case inl.inl.inl | inl.inl.inr => rfl
+      all_goals
+        simp only [Lynx.apply, «unwrap_with_message_returns_only_for_ok:requires/3», Elixir.Shoddy.Result.«unwrap!/2»,
+          Lynx.Except.guard_eq] at requires
+        generalize Lynx.Except.orElse _ _ _ = passed at requires
+        rcases passed with (_ | _ | _ | _) | value <;> try simp at requires
+        split at requires <;> simp [Lynx.Except.bind_eq_ok] at requires
+      """
+    )
+
+    law(message_function_receives_reason(reason),
+      ensures: message_argument({:error, reason}) === reason and message_argument(:error) === nil,
+      proof: ~LEAN"""
+      refine ⟨0, fun depth _ => ?_⟩
+      simp [«message_function_receives_reason:ensures/1», «message_argument/1», «-message_argument/1-fun-0-/1»,
+        Elixir.Shoddy.Result.«unwrap!/2», Elixir.Shoddy.Result.«error_message/2», Erlang.erlang.«is_function/2»,
+        Lynx.Exception.classTerm, Lynx.Exception.reason]
+      """
+    )
+
+    law(identity_steps_change_nothing(result),
+      requires: result?(result),
+      ensures:
+        Result.map_ok(result, & &1) === result and Result.map_error(result, & &1) === result and
+          Result.then_ok(result, &{:ok, &1}) === result and Result.recover(result, & &1) === result,
+      proof: ~LEAN"""
+      refine ⟨0, fun depth _ => ?_⟩
+      open Elixir.Shoddy.Result in
+      rcases Results.of_result requires with (rfl | ⟨value, rfl⟩) | (rfl | ⟨reason, rfl⟩) <;>
+        simp [«identity_steps_change_nothing:ensures/1», «-identity_steps_change_nothing:ensures/1-fun-0-/1»,
+          «-identity_steps_change_nothing:ensures/1-fun-1-/1», «-identity_steps_change_nothing:ensures/1-fun-2-/1»,
+          «-identity_steps_change_nothing:ensures/1-fun-3-/1»,
+          «map_ok/2», «map_error/2», «then_ok/2», «recover/2», Erlang.erlang.«is_function/2», Erlang.erlang.«==/2»,
+          Erlang.erlang.«=:=/2»,
+          Erlang.erlang.«tuple_size/1», Erlang.erlang.«element/2»]
+      """
+    )
+
+    # Each step can raise an exception. Thus the next three laws apply only if the call returns a result. The anonymous
+    # functions put the two calls of a step at the same depth in the model.
+    law(map_ok_joins_two_steps(result, first, second),
+      requires: result?(Result.map_ok(result, fn value -> second.(first.(value)) end)),
+      ensures:
+        Result.map_ok(Result.map_ok(result, fn value -> first.(value) end), fn value -> second.(value) end) ===
+          Result.map_ok(result, fn value -> second.(first.(value)) end),
+      proof: ~LEAN"""
+      obtain ⟨bound, requires⟩ := requires
+      refine ⟨bound + 1, fun depth deep => ?_⟩
+      have returned := requires depth (by omega)
+      obtain ⟨depth, rfl⟩ := Nat.exists_eq_add_of_le' (Nat.le_trans (Nat.le_add_left 1 bound) deep)
+      open Elixir.Shoddy.Result in
+      rcases Results.shapes result with ((rfl | ⟨inner, rfl⟩) | (rfl | ⟨inner, rfl⟩)) |
+          ⟨no_ok, no_error, no_value, no_reason⟩ <;>
+        simp [«map_ok_joins_two_steps:requires/3», «-map_ok_joins_two_steps:requires/3-fun-0-/3», «map_ok/2»,
+          Erlang.erlang.«is_function/2», Lynx.Except.bind_eq_ok, *] at returned
+      case inl.inl.inr =>
+        obtain ⟨middle, once, last, twice, -⟩ := returned
+        simp [«map_ok_joins_two_steps:ensures/3», «-map_ok_joins_two_steps:ensures/3-fun-0-/3»,
+          «-map_ok_joins_two_steps:ensures/3-fun-1-/2», «-map_ok_joins_two_steps:ensures/3-fun-2-/2», «map_ok/2»,
+          Erlang.erlang.«is_function/2», once, twice]
+      all_goals
+        simp [«map_ok_joins_two_steps:ensures/3», «map_ok/2», Erlang.erlang.«is_function/2»]
+      """
+    )
+
+    law(map_error_joins_two_steps(result, first, second),
+      requires: result?(Result.map_error(result, fn value -> second.(first.(value)) end)),
+      ensures:
+        Result.map_error(Result.map_error(result, fn value -> first.(value) end), fn value -> second.(value) end) ===
+          Result.map_error(result, fn value -> second.(first.(value)) end),
+      proof: ~LEAN"""
+      obtain ⟨bound, requires⟩ := requires
+      refine ⟨bound + 1, fun depth deep => ?_⟩
+      have returned := requires depth (by omega)
+      obtain ⟨depth, rfl⟩ := Nat.exists_eq_add_of_le' (Nat.le_trans (Nat.le_add_left 1 bound) deep)
+      open Elixir.Shoddy.Result in
+      rcases Results.shapes result with ((rfl | ⟨inner, rfl⟩) | (rfl | ⟨inner, rfl⟩)) |
+          ⟨no_ok, no_error, no_value, no_reason⟩ <;>
+        simp [«map_error_joins_two_steps:requires/3», «-map_error_joins_two_steps:requires/3-fun-0-/3»,
+          «map_error/2», Erlang.erlang.«is_function/2», Lynx.Except.bind_eq_ok, *] at returned
+      case inl.inr.inr =>
+        obtain ⟨middle, once, last, twice, -⟩ := returned
+        simp [«map_error_joins_two_steps:ensures/3», «-map_error_joins_two_steps:ensures/3-fun-0-/3»,
+          «-map_error_joins_two_steps:ensures/3-fun-1-/2», «-map_error_joins_two_steps:ensures/3-fun-2-/2»,
+          «map_error/2», Erlang.erlang.«is_function/2», once, twice]
+      all_goals
+        simp [«map_error_joins_two_steps:ensures/3», «map_error/2», Erlang.erlang.«is_function/2»]
+      """
+    )
+
+    law(then_ok_joins_two_steps(result, first, second),
+      requires: result?(Result.then_ok(result, fn value -> Result.then_ok(first.(value), second) end)),
+      ensures:
+        Result.then_ok(Result.then_ok(result, fn value -> first.(value) end), fn value -> second.(value) end) ===
+          Result.then_ok(result, fn value -> Result.then_ok(first.(value), second) end),
+      proof: ~LEAN"""
+      obtain ⟨bound, requires⟩ := requires
+      refine ⟨bound + 1, fun depth deep => ?_⟩
+      have returned := requires depth (by omega)
+      obtain ⟨depth, rfl⟩ := Nat.exists_eq_add_of_le' (Nat.le_trans (Nat.le_add_left 1 bound) deep)
+      open Elixir.Shoddy.Result Erlang.erlang in
+      rcases Results.shapes result with ((rfl | ⟨inner, rfl⟩) | (rfl | ⟨reason, rfl⟩)) |
+        ⟨no_ok, no_error, no_value, no_reason⟩
+      case inr => simp [«then_ok_joins_two_steps:requires/3», «then_ok/2», *] at returned
+      case inl.inl.inr =>
+        have unary (name : String) (captures : Array Lynx.Term) :
+            «is_function/2» (.function false "Elixir.Shoddy.ResultLawsTest" name 1 captures) (.integer 1) =
+              .ok (.atom "true") := by
+          simp [«is_function/2»]
+        have step {step : Lynx.Term} (d : Lynx.Dispatcher) (value : Lynx.Term)
+            (function : «is_function/2» step (.integer 1) = .ok (.atom "true")) :
+            «then_ok/2» d (.tuple #[.atom "ok", value]) step = d.pure step #[value] := by
+          simp [«then_ok/2», function]
+        have known : «is_function/2» second (.integer 1) = .ok (.atom "true") ∨
+            «is_function/2» second (.integer 1) = .ok (.atom "false") := by
+          cases second <;> simp [«is_function/2»]
+          omega
+        simp [«then_ok_joins_two_steps:requires/3», «-then_ok_joins_two_steps:requires/3-fun-0-/3», step, unary,
+          Lynx.Except.bind_eq_ok] at returned
+        obtain ⟨middle, once, last, twice, -⟩ := returned
+        rcases known with function | function <;>
+          rcases Results.shapes middle with ((rfl | ⟨inner, rfl⟩) | (rfl | ⟨reason, rfl⟩)) |
+            ⟨no_ok, no_error, no_value, no_reason⟩ <;>
+          simp [«then_ok/2», *] at twice
+        case inl.inl.inl.inr =>
+          simp [«then_ok_joins_two_steps:ensures/3», «-then_ok_joins_two_steps:ensures/3-fun-0-/3»,
+            «-then_ok_joins_two_steps:ensures/3-fun-1-/2», «-then_ok_joins_two_steps:ensures/3-fun-2-/2», step,
+            unary, once,
+            function, twice]
+        all_goals
+          subst twice
+          simp [«then_ok_joins_two_steps:ensures/3», «-then_ok_joins_two_steps:ensures/3-fun-0-/3»,
+            «-then_ok_joins_two_steps:ensures/3-fun-2-/2», unary, once, «then_ok/2», function]
+      all_goals simp [«then_ok_joins_two_steps:ensures/3», «then_ok/2», «is_function/2»]
       """
     )
   end
@@ -463,7 +635,41 @@ defmodule Shoddy.ResultLawsTest do
     )
   end
 
+  def outcome(fun) do
+    {:returned, fun.()}
+  catch
+    class, reason -> {class, reason}
+  end
+
+  def exception_module?(module), do: is_atom(module) and function_exported?(module, :exception, 1)
+
+  def valid_options?(modules, classes) do
+    is_list(modules) and is_list(classes) and (modules !== [] or classes !== []) and
+      Enum.all?(modules, &exception_module?/1) and Enum.all?(classes, &(&1 === :exit))
+  end
+
+  def rescue_erlang_error(fun) do
+    {:ok, fun.()}
+  rescue
+    error in ErlangError -> {:error, error}
+  end
+
+  def rescue_argument_error(fun) do
+    {:ok, fun.()}
+  rescue
+    error in ArgumentError -> {:error, error}
+  end
+
+  def agrees_with_rescue_clause?(fun) do
+    outcome(fn -> Result.attempt(fun, rescue: [ErlangError]) end) === outcome(fn -> rescue_erlang_error(fun) end) and
+      outcome(fn -> Result.attempt(fun, rescue: [ArgumentError]) end) ===
+        outcome(fn -> rescue_argument_error(fun) end)
+  end
+
+  @tag timeout: 300_000
   laws "Result.attempt/2" do
+    postlude("result/attempts")
+
     cutoff_impls(Enumerable, except: [List])
     cutoff(&Enum.map_range/4)
     cutoff(&Enum.reduce_range/5)
@@ -473,8 +679,21 @@ defmodule Shoddy.ResultLawsTest do
     cutoff(&Shoddy.Option.invalid!/3)
     cutoff(&KeyError.exception/1)
     cutoff(&Protocol.UndefinedError.exception/1)
-    cutoff(&Code.ensure_loaded?/1)
-    cutoff(&Exception.normalize/3)
+    # The model then knows which functions these two modules export.
+    dynamic(&ArgumentError.message/1)
+    dynamic(&ErlangError.message/1)
+    cutoff(&:code.get_mode/0)
+    cutoff(&:code.call/1)
+    cutoff(&:code.ensure_prepare_loading/3)
+    cutoff(&:erlang.garbage_collect/0)
+    cutoff(&Access.get/2)
+    cutoff(&Enum.map/2)
+    cutoff(&Enum.to_list/1)
+    cutoff(&IO.chardata_to_string/1)
+    cutoff(&IO.iodata_to_binary/1)
+    cutoff(&Keyword.put/3)
+    cutoff(&Map.take/2)
+    cutoff(&String.Chars.to_string/1)
 
     law(attempt_returns_exit(reason),
       ensures: Result.attempt(fn -> exit(reason) end, catch: [:exit]) === {:error, {:exit, reason}},
@@ -490,6 +709,161 @@ defmodule Shoddy.ResultLawsTest do
         Elixir.Enum.«predicate_list/3», Elixir.Enum.«__in__/2», Lynx.Exception.classTerm, Lynx.Exception.reason,
         Erlang.erlang.«is_function/2», Erlang.erlang.«=:=/2», Erlang.erlang.«==/2»,
         Elixir.Enum.«-each/2-lists^foreach/1-/2», Erlang.lists.«member/2»]
+      """
+    )
+
+    law(attempt_keeps_each_value(value, modules, classes),
+      requires: valid_options?(modules, classes),
+      ensures: Result.attempt(fn -> value end, rescue: modules, catch: classes) === {:ok, value},
+      proof: ~LEAN"""
+      obtain ⟨bound, requires⟩ := requires
+      refine ⟨bound + 3, fun depth deep => ?_⟩
+      obtain ⟨depth, rfl⟩ : ∃ smaller, depth = smaller + 3 := ⟨depth - 3, by omega⟩
+      have valid := requires (depth + 3) (by omega)
+      have checked := Results.options valid (.inl rfl)
+      simp [«attempt_keeps_each_value:ensures/3», «-attempt_keeps_each_value:ensures/3-fun-0-/1»,
+        Elixir.Shoddy.Result.«attempt/2», Erlang.erlang.«is_function/2», checked]
+      """
+    )
+
+    law(attempt_rescues_listed_exception(exception, modules, classes),
+      requires: valid_options?(modules, classes) and is_exception(exception) and exception.__struct__ in modules,
+      ensures:
+        Result.attempt(fn -> :erlang.error(exception) end, rescue: modules, catch: classes) === {:error, exception},
+      proof: ~LEAN"""
+      obtain ⟨bound, requires⟩ := requires
+      refine ⟨bound + 3, fun depth deep => ?_⟩
+      obtain ⟨depth, rfl⟩ : ∃ smaller, depth = smaller + 3 := ⟨depth - 3, by omega⟩
+      have valid := requires (depth + 3) (by omega)
+      simp only [Lynx.apply, «attempt_rescues_listed_exception:requires/3», Lynx.Term.true,
+        Lynx.Except.andAlso_eq_true] at valid
+      obtain ⟨⟨valid, raised⟩, listed⟩ := valid
+      have checked := Results.options valid (.inl rfl)
+      split at raised
+      case h_2 => simp at raised
+      case h_1 marker name found =>
+        cases name <;> simp at raised
+        obtain ⟨entries, rfl, marked, struct⟩ := Results.exception_entries found
+        simp [Lynx.Term.getMapKeys_single, struct] at listed
+        simp [«attempt_rescues_listed_exception:ensures/3», «-attempt_rescues_listed_exception:ensures/3-fun-0-/1»,
+          Elixir.Shoddy.Result.«attempt/2», Erlang.erlang.«is_function/2», checked,
+          Lynx.Exception.classTerm, Lynx.Exception.reason, (Results.rescue_exception marked struct).1 listed]
+      """
+    )
+
+    law(attempt_passes_other_exception(exception, modules, classes),
+      requires: valid_options?(modules, classes) and is_exception(exception) and exception.__struct__ not in modules,
+      ensures:
+        outcome(fn -> Result.attempt(fn -> :erlang.error(exception) end, rescue: modules, catch: classes) end) ===
+          {:error, exception},
+      proof: ~LEAN"""
+      obtain ⟨bound, requires⟩ := requires
+      refine ⟨bound + 3, fun depth deep => ?_⟩
+      obtain ⟨depth, rfl⟩ : ∃ smaller, depth = smaller + 3 := ⟨depth - 3, by omega⟩
+      have valid := requires (depth + 2) (by omega)
+      simp only [Lynx.apply, «attempt_passes_other_exception:requires/3», Lynx.Term.true,
+        Lynx.Except.andAlso_eq_true] at valid
+      obtain ⟨⟨valid, raised⟩, listed⟩ := valid
+      have checked := Results.options valid (.inl rfl)
+      split at raised
+      case h_2 => simp at raised
+      case h_1 marker name found =>
+        cases name <;> simp at raised
+        obtain ⟨entries, rfl, marked, struct⟩ := Results.exception_entries found
+        simp [Lynx.Term.getMapKeys_single, struct] at listed
+        obtain ⟨answer, member, negated⟩ := (Lynx.Except.bind_eq_ok _ _ _).mp listed
+        obtain rfl : answer = .atom "false" := by
+          unfold Erlang.erlang.«not/1» at negated
+          split at negated <;> simp_all
+        simp [«attempt_passes_other_exception:ensures/3», «-attempt_passes_other_exception:ensures/3-fun-0-/1»,
+          «-attempt_passes_other_exception:ensures/3-fun-1-/3», «outcome/1», Elixir.Shoddy.Result.«attempt/2»,
+          Erlang.erlang.«is_function/2», checked, Lynx.Exception.classTerm, Lynx.Exception.reason,
+          (Results.rescue_exception marked struct).2 member, Erlang.erlang.«raise/3», Lynx.Exception.stacktrace,
+          Lynx.Term.isStacktrace]
+      """
+    )
+
+    law(attempt_passes_throw(value, modules, classes),
+      requires: valid_options?(modules, classes),
+      ensures:
+        outcome(fn -> Result.attempt(fn -> throw(value) end, rescue: modules, catch: classes) end) === {:throw, value},
+      proof: ~LEAN"""
+      obtain ⟨bound, requires⟩ := requires
+      refine ⟨bound + 3, fun depth deep => ?_⟩
+      obtain ⟨depth, rfl⟩ : ∃ smaller, depth = smaller + 3 := ⟨depth - 3, by omega⟩
+      have valid := requires (depth + 2) (by omega)
+      have checked := Results.options valid (.inl rfl)
+      simp [«attempt_passes_throw:ensures/3», «-attempt_passes_throw:ensures/3-fun-0-/1»,
+        «-attempt_passes_throw:ensures/3-fun-1-/3», «outcome/1», Elixir.Shoddy.Result.«attempt/2»,
+        Erlang.erlang.«is_function/2», checked, Lynx.Exception.classTerm, Lynx.Exception.reason,
+        Lynx.Exception.withReason]
+      """
+    )
+
+    law(attempt_passes_exit(reason, modules),
+      requires: valid_options?(modules, []),
+      ensures: outcome(fn -> Result.attempt(fn -> exit(reason) end, rescue: modules) end) === {:exit, reason},
+      proof: ~LEAN"""
+      obtain ⟨bound, requires⟩ := requires
+      refine ⟨bound + 3, fun depth deep => ?_⟩
+      obtain ⟨depth, rfl⟩ : ∃ smaller, depth = smaller + 3 := ⟨depth - 3, by omega⟩
+      have valid := requires (depth + 2) (by omega)
+      have checked := Results.options valid (.inr ⟨rfl, rfl⟩)
+      simp [«attempt_passes_exit:ensures/2», «-attempt_passes_exit:ensures/2-fun-0-/1»,
+        «-attempt_passes_exit:ensures/2-fun-1-/2», «outcome/1», Elixir.Shoddy.Result.«attempt/2»,
+        Erlang.erlang.«is_function/2», checked, Lynx.Exception.classTerm, Lynx.Exception.reason,
+        Lynx.Exception.withReason, Elixir.Enum.«__in__/2», Erlang.lists.«member/2»]
+      """
+    )
+
+    # The laws above apply to an exception. Thus this law excludes a map. It also excludes two forms of tuple, because
+    # `rescue` puts the result of `inspect/1` into their message. Lynx cannot translate `inspect/1`.
+    law(attempt_agrees_with_rescue_clause(reason),
+      requires: not is_map(reason) and not match?({:badarg, _}, reason) and not match?({:badkey, _, _}, reason),
+      ensures: agrees_with_rescue_clause?(fn -> :erlang.error(reason) end),
+      proof: ~LEAN"""
+      refine ⟨4, fun depth deep => ?_⟩
+      obtain ⟨depth, rfl⟩ : ∃ smaller, depth = smaller + 4 := ⟨depth - 4, by omega⟩
+      have plain : ∀ entries, reason ≠ .map entries := by
+        rintro entries rfl
+        simp [«attempt_agrees_with_rescue_clause:requires/1»] at requires
+      have no_text : ∀ payload, reason ≠ .tuple ⟨[.atom "badarg", payload]⟩ := by
+        rintro payload rfl
+        simp [«attempt_agrees_with_rescue_clause:requires/1»] at requires
+      have no_key : ∀ key term, reason ≠ .tuple ⟨[.atom "badkey", key, term]⟩ := by
+        rintro key term rfl
+        simp [«attempt_agrees_with_rescue_clause:requires/1»] at requires
+      have valid (depth : Nat) (name : String) (known : name = "Elixir.ErlangError" ∨ name = "Elixir.ArgumentError") :
+          «valid_options?/2» (Results.dispatcher (depth + 1)) (.list [.atom name]) .nil = .ok (.atom "true") := by
+        have exported : Lynx.Dispatcher.exported Erlang.program.fun_table name "exception" 1 = some true := by
+          rcases known with rfl | rfl <;> decide
+        simp [«valid_options?/2», Elixir.Enum.«all?/2», Elixir.Enum.«predicate_list/3», «exception_module?/1»,
+          Erlang.erlang.«function_exported/3», Results.exports, exported, Erlang.erlang.«=/=/2»]
+      obtain ⟨name, entries, normal, struct, same⟩ :=
+        Results.normalized (Results.dispatcher (depth + 3)) plain no_text no_key fun value => by
+          simp [Elixir.ErlangError.«-error_info/3-fun-0-/1»]
+      generalize whole : (Lynx.Term.function false "Elixir.Shoddy.ResultLawsTest"
+        "-attempt_agrees_with_rescue_clause:ensures/1-fun-0-" 0 #[reason]) = step
+      have raised : (Results.dispatcher (depth + 3)).pure step #[] = .error (.error reason) := by
+        subst whole
+        simp [«-attempt_agrees_with_rescue_clause:ensures/1-fun-0-/1»]
+      have function : Erlang.erlang.«is_function/2» step (.integer 0) = .ok (.atom "true") := by
+        subst whole
+        simp [Erlang.erlang.«is_function/2»]
+      have first := Results.options (valid (depth + 2) _ (.inl rfl)) (.inr ⟨rfl, rfl⟩)
+      have second := Results.options (valid (depth + 2) _ (.inr rfl)) (.inr ⟨rfl, rfl⟩)
+      have clause := Results.clause_argument plain no_text raised normal
+      change «agrees_with_rescue_clause?/1» (Results.dispatcher (depth + 4)) (.function _ _ _ _ _) = _
+      rw [whole]
+      have listed := Results.rescue_erlang plain normal
+      have caught := Results.clause_erlang plain raised normal
+      have compared := Results.rescue_argument plain normal struct
+      by_cases bad : reason = .atom "badarg" <;> (try subst bad) <;>
+        simp [«agrees_with_rescue_clause?/1», «outcome/1»,
+          «-agrees_with_rescue_clause?/1-fun-0-/1», «-agrees_with_rescue_clause?/1-fun-1-/1»,
+          «-agrees_with_rescue_clause?/1-fun-2-/1», «-agrees_with_rescue_clause?/1-fun-3-/1»,
+          Elixir.Shoddy.Result.«attempt/2», Lynx.Exception.classTerm, Lynx.Exception.reason,
+          Lynx.Exception.stacktrace, Erlang.erlang.«raise/3», Lynx.Term.isStacktrace, Erlang.erlang.«=:=/2», *]
       """
     )
   end
