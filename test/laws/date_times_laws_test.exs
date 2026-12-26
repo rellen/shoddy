@@ -53,23 +53,63 @@ defmodule Shoddy.DateTimesLawsTest do
   def timed?(%Date{}), do: false
   def timed?(value), do: valid?(value)
 
+  # The library adds a unit to a value with DateTime.add/3 or NaiveDateTime.add/3.
+  # The function DateTime.add/3 reads the time zone database from the environment
+  # of the application, and Lynx has no model of that environment. Thus the laws
+  # about these results cover a NaiveDateTime only.
+  def naive?(value, unit), do: is_struct(value, NaiveDateTime) and floorable?(value, unit)
+
+  # The library also calls these functions by the name of a module.
+  def arithmetic(%NaiveDateTime{}), do: {&NaiveDateTime.add/3, &NaiveDateTime.diff/3}
+
+  def distance(left, right) do
+    {_, difference} = arithmetic(left)
+    abs(difference.(left, right, :microsecond))
+  end
+
+  def length_of(:minute), do: 60_000_000
+  def length_of(:hour), do: 3_600_000_000
+  def length_of(:day), do: 86_400_000_000
+
   def digits(%{microsecond: {_, digits}}), do: digits
 
   def with_digits(%{microsecond: {value, _}} = time_value, digits), do: %{time_value | microsecond: {value, digits}}
+
+  def values(first, last, unit), do: Enum.to_list(DateTimes.stream(first, last, unit))
+
+  def next_value(value, unit) do
+    {addition, _} = arithmetic(value)
+    addition.(value, 1, unit)
+  end
+
+  def each_between?([], _, _), do: true
+
+  def each_between?([value | rest], first, last),
+    do: DateTimes.between?(value, first, last) and each_between?(rest, first, last)
 
   @tag timeout: 300_000
   laws "DateTimes" do
     postlude("date_times/postlude")
     dynamic(&Calendar.ISO.naive_datetime_to_iso_days/7)
+    dynamic(&Calendar.ISO.naive_datetime_from_iso_days/1)
 
     cutoff(&Time.to_day_fraction/1)
     cutoff(&Calendar.ISO.date_to_string/3)
     cutoff(String.Chars)
+    cutoff_impls(Enumerable, except: [Function, Stream])
     cutoff(&Kernel.inspect/2)
+    cutoff(&IO.warn_once/3)
     cutoff(&ArgumentError.exception/1)
+    cutoff(Protocol.UndefinedError)
+    cutoff(Range)
+    cutoff(&Enum.reduce_range/5)
 
     termination_suffix(&Integer.gcd_positive/2, ~LEAN"partial_fixpoint")
     termination_suffix(&DateTimes.floor_fields/2, ~LEAN"partial_fixpoint")
+    termination_suffix(&Calendar.ISO.shift_time_unit/3, ~LEAN"partial_fixpoint")
+    termination_suffix(&NaiveDateTime.add/3, ~LEAN"partial_fixpoint")
+    termination_suffix(&NaiveDateTime.diff/3, ~LEAN"partial_fixpoint")
+    termination_suffix(&Stream.do_unfold/4, ~LEAN"partial_fixpoint")
 
     law(period_includes_first_and_excludes_last(first, last),
       requires: comparable?(first, last) and before?(first, last),
@@ -322,6 +362,195 @@ defmodule Shoddy.DateTimesLawsTest do
       """
     )
 
+    law(next_start_is_start(value, unit),
+      requires: naive?(value, unit),
+      ensures: DateTimes.floor(DateTimes.next_start(value, unit), unit) === DateTimes.next_start(value, unit),
+      proof: ~LEAN"""
+      obtain ⟨_, n, _, span, rfl, rfl, atValue⟩ := Points.naive requires
+      refine ⟨1, fun depth deep => ?_⟩
+      obtain ⟨depth, rfl⟩ : ∃ rest, depth = rest + 1 := ⟨depth - 1, by omega⟩
+      obtain ⟨_, returned, atNext⟩ := Points.next_start_returns (depth := depth) atValue span
+      have start : (n - n % span.length + span.length) % span.length = 0 := by
+        cases span <;> simp only [Points.Span.length] <;> omega
+      simp only [Lynx.apply, «next_start_is_start:ensures/2», Lynx.Term.true, returned, Lynx.Except.ok_bind,
+        (Points.floor_naive atNext span).1, Points.floored_start atNext span start]
+      """
+    )
+
+    law(value_is_in_period_from_floor_to_next_start(value, unit),
+      requires: naive?(value, unit),
+      ensures: DateTimes.between?(value, DateTimes.floor(value, unit), DateTimes.next_start(value, unit)),
+      proof: ~LEAN"""
+      obtain ⟨_, n, _, span, rfl, rfl, atValue⟩ := Points.naive requires
+      refine ⟨1, fun depth deep => ?_⟩
+      obtain ⟨depth, rfl⟩ : ∃ rest, depth = rest + 1 := ⟨depth - 1, by omega⟩
+      obtain ⟨_, returned, atNext⟩ := Points.next_start_returns (depth := depth) atValue span
+      obtain ⟨floors, atFloor⟩ := Points.floor_naive atValue span
+      simp only [Lynx.apply, «value_is_in_period_from_floor_to_next_start:ensures/2», Lynx.Term.true, returned, floors,
+        Lynx.Except.ok_bind, Points.between atValue.at atFloor.at atNext.at, Points.truth_holds]
+      cases span <;> simp only [Points.Span.length] <;> omega
+      """
+    )
+
+    law(next_start_is_one_unit_after_floor(value, unit),
+      requires: naive?(value, unit),
+      ensures: distance(DateTimes.next_start(value, unit), DateTimes.floor(value, unit)) === length_of(unit),
+      proof: ~LEAN"""
+      obtain ⟨_, n, _, span, rfl, rfl, atValue⟩ := Points.naive requires
+      refine ⟨1, fun depth deep => ?_⟩
+      obtain ⟨depth, rfl⟩ : ∃ rest, depth = rest + 1 := ⟨depth - 1, by omega⟩
+      obtain ⟨_, returned, atNext⟩ := Points.next_start_returns (depth := depth) atValue span
+      obtain ⟨floors, atFloor⟩ := Points.floor_naive atValue span
+      have unit : n - n % span.length + span.length - (n - n % span.length) = span.length := by omega
+      simp only [Lynx.apply, «next_start_is_one_unit_after_floor:ensures/2», Lynx.Term.true, returned, floors,
+        Lynx.Except.ok_bind, Points.distance atNext.at atFloor.at, unit]
+      cases span <;> rfl
+      """
+    )
+
+    # No start of a unit is after the value and before the result.
+    law(next_start_is_earliest_later_start(value, start, unit),
+      requires: naive?(value, unit) and naive?(start, unit) and start?(start, unit) and before?(value, start),
+      ensures: not before?(start, DateTimes.next_start(value, unit)),
+      proof: ~LEAN"""
+      obtain ⟨bound, returned⟩ := requires
+      have returned := returned (bound + 1) (by omega)
+      simp only [Lynx.apply, «next_start_is_earliest_later_start:requires/3», Lynx.Term.true, Lynx.Except.andAlso_eq_true,
+        and_assoc] at returned
+      obtain ⟨accepts, accepts', isStart, later⟩ := returned
+      obtain ⟨_, n, _, span, rfl, rfl, atValue⟩ := Points.naive accepts
+      obtain ⟨_, k, _, _, rfl, -, atStart⟩ := Points.naive accepts'
+      simp only [Points.law_start atStart, Points.law_before atValue.at atStart.at, Points.truth_holds] at isStart later
+      refine ⟨1, fun depth deep => ?_⟩
+      obtain ⟨depth, rfl⟩ : ∃ rest, depth = rest + 1 := ⟨depth - 1, by omega⟩
+      obtain ⟨_, returned, atNext⟩ := Points.next_start_returns (depth := depth) atValue span
+      simp only [Lynx.apply, «next_start_is_earliest_later_start:ensures/3», Lynx.Term.true, returned, Lynx.Except.ok_bind,
+        Points.law_before atStart.at atNext.at, Points.not_truth, Points.truth_holds]
+      cases span <;> simp only [Points.Span.length] at isStart ⊢ <;> omega
+      """
+    )
+
+    law(ceil_is_value_or_next_start(value, unit),
+      requires: naive?(value, unit),
+      ensures:
+        DateTimes.ceil(value, unit) === if(start?(value, unit), do: value, else: DateTimes.next_start(value, unit)),
+      proof: ~LEAN"""
+      obtain ⟨_, n, _, span, rfl, rfl, atValue⟩ := Points.naive requires
+      refine ⟨1, fun depth deep => ?_⟩
+      obtain ⟨depth, rfl⟩ : ∃ rest, depth = rest + 1 := ⟨depth - 1, by omega⟩
+      obtain ⟨_, returned, _⟩ := Points.next_start_returns (depth := depth) atValue span
+      by_cases start : n % span.length = 0 <;>
+        simp [Lynx.apply, «ceil_is_value_or_next_start:ensures/2», Points.ceil_returns atValue, Points.law_start atValue,
+          returned, start]
+      """
+    )
+
+    # No start of a unit is before the result and not before the value.
+    law(ceil_is_earliest_start(value, start, unit),
+      requires: naive?(value, unit) and naive?(start, unit) and start?(start, unit) and not before?(start, value),
+      ensures:
+        start?(DateTimes.ceil(value, unit), unit) and not before?(DateTimes.ceil(value, unit), value) and
+          not before?(start, DateTimes.ceil(value, unit)),
+      proof: ~LEAN"""
+      obtain ⟨bound, returned⟩ := requires
+      have returned := returned (bound + 1) (by omega)
+      simp only [Lynx.apply, «ceil_is_earliest_start:requires/3», Lynx.Term.true, Lynx.Except.andAlso_eq_true,
+        and_assoc] at returned
+      obtain ⟨accepts, accepts', isStart, later⟩ := returned
+      obtain ⟨_, n, _, span, rfl, rfl, atValue⟩ := Points.naive accepts
+      obtain ⟨_, k, _, _, rfl, -, atStart⟩ := Points.naive accepts'
+      simp only [Points.law_start atStart, Points.law_before atStart.at atValue.at, Lynx.Except.ok_bind, Points.not_truth,
+        Points.truth_holds] at isStart later
+      refine ⟨1, fun depth deep => ?_⟩
+      obtain ⟨depth, rfl⟩ : ∃ rest, depth = rest + 1 := ⟨depth - 1, by omega⟩
+      obtain ⟨_, c, returned, atCeil, isCeil⟩ := Points.ceil_point (depth := depth) atValue span
+      simp only [Lynx.apply, «ceil_is_earliest_start:ensures/3», Lynx.Term.true, returned, Lynx.Except.ok_bind,
+        Points.law_start atCeil, Points.law_before atCeil.at atValue.at, Points.law_before atStart.at atCeil.at,
+        Points.not_truth, Points.and_truth, Points.truth_holds]
+      cases span <;> simp only [Points.Span.length] at isStart isCeil ⊢ <;> omega
+      """
+    )
+
+    law(round_is_nearest_start(value, start, unit),
+      requires: naive?(value, unit) and naive?(start, unit) and start?(start, unit),
+      ensures:
+        start?(DateTimes.round(value, unit), unit) and
+          distance(DateTimes.round(value, unit), value) <= distance(start, value),
+      proof: ~LEAN"""
+      obtain ⟨bound, returned⟩ := requires
+      have returned := returned (bound + 1) (by omega)
+      simp only [Lynx.apply, «round_is_nearest_start:requires/3», Lynx.Term.true, Lynx.Except.andAlso_eq_true,
+        and_assoc] at returned
+      obtain ⟨accepts, accepts', isStart⟩ := returned
+      obtain ⟨_, n, _, span, rfl, rfl, atValue⟩ := Points.naive accepts
+      obtain ⟨_, k, _, _, rfl, -, atStart⟩ := Points.naive accepts'
+      simp only [Points.law_start atStart, Points.truth_holds] at isStart
+      refine ⟨1, fun depth deep => ?_⟩
+      obtain ⟨depth, rfl⟩ : ∃ rest, depth = rest + 1 := ⟨depth - 1, by omega⟩
+      obtain ⟨_, r, returned, atRound, isRound⟩ := Points.round_point (depth := depth) atValue span
+      simp only [Lynx.apply, «round_is_nearest_start:ensures/3», Lynx.Term.true, returned, Lynx.Except.ok_bind,
+        Points.law_start atRound, Points.distance atRound.at atValue.at, Points.distance atStart.at atValue.at,
+        Points.at_most, Points.and_truth, Points.truth_holds]
+      cases span <;> simp only [Points.Span.length] at isStart isRound ⊢ <;> omega
+      """
+    )
+
+    law(round_rounds_middle_up(value, unit),
+      requires:
+        naive?(value, unit) and
+          distance(value, DateTimes.floor(value, unit)) === distance(DateTimes.next_start(value, unit), value),
+      ensures: DateTimes.round(value, unit) === DateTimes.next_start(value, unit),
+      proof: ~LEAN"""
+      obtain ⟨bound, returned⟩ := requires
+      have returned := returned (bound + 1) (by omega)
+      simp only [Lynx.apply, «round_rounds_middle_up:requires/2», Lynx.Term.true, Lynx.Except.andAlso_eq_true] at returned
+      obtain ⟨accepts, middle⟩ := returned
+      obtain ⟨_, n, _, span, rfl, rfl, atValue⟩ := Points.naive accepts
+      obtain ⟨floors, atFloor⟩ := Points.floor_naive atValue span
+      obtain ⟨_, returned, atNext⟩ := Points.next_start_returns (depth := bound) atValue span
+      simp [floors, returned, Points.distance atValue.at atFloor.at, Points.distance atNext.at atValue.at] at middle
+      have near : span.length ≤ n % span.length * 2 := by
+        cases span <;> simp only [Points.Span.length] at middle ⊢ <;> omega
+      refine ⟨1, fun depth deep => ?_⟩
+      obtain ⟨depth, rfl⟩ : ∃ rest, depth = rest + 1 := ⟨depth - 1, by omega⟩
+      obtain ⟨_, returned, _⟩ := Points.next_start_returns (depth := depth) atValue span
+      simp [Lynx.apply, «round_rounds_middle_up:ensures/2», Points.round_returns atValue, near, returned]
+      """
+    )
+
+    law(round_idempotent(value, unit),
+      requires: naive?(value, unit),
+      ensures: DateTimes.round(DateTimes.round(value, unit), unit) === DateTimes.round(value, unit),
+      proof: ~LEAN"""
+      obtain ⟨_, n, _, span, rfl, rfl, atValue⟩ := Points.naive requires
+      refine ⟨1, fun depth deep => ?_⟩
+      obtain ⟨depth, rfl⟩ : ∃ rest, depth = rest + 1 := ⟨depth - 1, by omega⟩
+      obtain ⟨_, r, returned, atRound, isRound⟩ := Points.round_point (depth := depth) atValue span
+      have start : r % span.length = 0 := by cases span <;> simp only [Points.Span.length] at isRound ⊢ <;> omega
+      have early : ¬ span.length ≤ r % span.length * 2 := by rw [start]; cases span <;> decide
+      simp only [Lynx.apply, «round_idempotent:ensures/2», Lynx.Term.true, returned, Lynx.Except.ok_bind,
+        Points.round_returns atRound, early, ↓reduceIte, Points.floored_start atRound span start]
+      """
+    )
+
+    law(result_keeps_precision(value, unit),
+      requires: naive?(value, unit),
+      ensures:
+        digits(DateTimes.next_start(value, unit)) === digits(value) and
+          digits(DateTimes.ceil(value, unit)) === digits(value) and
+          digits(DateTimes.round(value, unit)) === digits(value),
+      proof: ~LEAN"""
+      obtain ⟨_, n, _, span, rfl, rfl, atValue⟩ := Points.naive requires
+      refine ⟨1, fun depth deep => ?_⟩
+      obtain ⟨depth, rfl⟩ : ∃ rest, depth = rest + 1 := ⟨depth - 1, by omega⟩
+      obtain ⟨_, next, atNext⟩ := Points.next_start_returns (depth := depth) atValue span
+      obtain ⟨_, _, ceils, atCeil, _⟩ := Points.ceil_point (depth := depth) atValue span
+      obtain ⟨_, _, rounds, atRound, _⟩ := Points.round_point (depth := depth) atValue span
+      simp [Lynx.apply, «result_keeps_precision:ensures/2», next, ceils, rounds, Points.digits atNext, Points.digits atCeil,
+        Points.digits atRound, Points.digits atValue]
+      """
+    )
+
     law(extend_precision_keeps_point_in_time(value, precision),
       requires: timed?(value) and precision in [:millisecond, :microsecond],
       ensures: same_point?(DateTimes.extend_precision(value, precision), value),
@@ -378,6 +607,48 @@ defmodule Shoddy.DateTimesLawsTest do
       simp only [«extend_precision_removes_difference:ensures/2», Lynx.Term.true,
         Points.with_digits_returns time.microsecond, Elixir.Shoddy.DateTimes.«extend_precision/1», extended, extended',
         Lynx.Except.ok_bind, Points.with_digits_twice]
+      """
+    )
+
+    law(stream_has_first_value_and_later_values(first, last, unit),
+      requires: naive?(first, unit) and naive?(last, unit),
+      ensures:
+        values(first, last, unit) ===
+          if(before?(first, last), do: [first | values(next_value(first, unit), last, unit)], else: []),
+      proof: ~LEAN"""
+      simp only [«stream_has_first_value_and_later_values:requires/3», Lynx.Term.true, Lynx.Except.andAlso_eq_true] at requires
+      obtain ⟨_, _, _, span, rfl, rfl, atFirst⟩ := Points.naive requires.1
+      obtain ⟨_, b, _, _, rfl, -, atLast⟩ := Points.naive requires.2
+      obtain ⟨xs, slots⟩ := Points.slots_from atFirst span b
+      refine ⟨6, fun depth deep => ?_⟩
+      obtain ⟨depth, rfl⟩ : ∃ rest, depth = rest + 6 := ⟨depth - 6, by omega⟩
+      have returned := Points.values_returns atFirst atLast.at slots depth
+      have ordered := Points.law_before (depth := depth + 5) atFirst.at atLast.at
+      cases slots with
+      | stop atFirst' late =>
+        obtain rfl := Points.same_point atFirst atFirst'
+        simp [Lynx.apply, «stream_has_first_value_and_later_values:ensures/3», returned, ordered, late]
+      | step atFirst' early added atNext rest =>
+        obtain rfl := Points.same_point atFirst atFirst'
+        have returned' := Points.values_returns atNext atLast.at rest depth
+        have next := Points.next_value atFirst.at.struct added (depth + 5)
+        simp [Lynx.apply, «stream_has_first_value_and_later_values:ensures/3», returned, ordered, early, next, returned']
+      """
+    )
+
+    law(stream_stays_in_period(first, last, unit),
+      requires: naive?(first, unit) and naive?(last, unit),
+      ensures: each_between?(values(first, last, unit), first, last),
+      proof: ~LEAN"""
+      simp only [«stream_stays_in_period:requires/3», Lynx.Term.true, Lynx.Except.andAlso_eq_true] at requires
+      obtain ⟨_, _, _, span, rfl, rfl, atFirst⟩ := Points.naive requires.1
+      obtain ⟨_, b, _, _, rfl, -, atLast⟩ := Points.naive requires.2
+      obtain ⟨xs, slots⟩ := Points.slots_from atFirst span b
+      refine ⟨6, fun depth deep => ?_⟩
+      obtain ⟨depth, rfl⟩ : ∃ rest, depth = rest + 6 := ⟨depth - 6, by omega⟩
+      simp only [Lynx.apply, «stream_stays_in_period:ensures/3», Lynx.Term.true,
+        Points.values_returns atFirst atLast.at slots depth, Lynx.Except.ok_bind,
+        Points.slots_between atFirst.at atLast.at slots atFirst (Int.le_refl _)]
       """
     )
   end
