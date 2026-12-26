@@ -320,4 +320,122 @@ defmodule Shoddy.ParseLawsTest do
       """
     )
   end
+
+  def digit_first?(<<sign, byte, _rest::binary>>) when sign in ~c"+-", do: byte in ?0..?9
+  def digit_first?(<<byte, _rest::binary>>), do: byte in ?0..?9
+  def digit_first?(<<>>), do: false
+
+  def range?(nil, nil), do: true
+  def range?(nil, max), do: is_integer(max)
+  def range?(min, nil), do: is_integer(min)
+  def range?(min, max), do: is_integer(min) and is_integer(max) and min <= max
+
+  laws "Parse.integer/2 and Parse.float/2 for text without a digit at the start" do
+    prelude(["prelude", "parse/clauses"])
+    postlude("parse/digits")
+    cutoff(Enum)
+    cutoff(&String.Chars.to_string/1)
+    cutoff(&Kernel.inspect/1)
+    cutoff(&Kernel.inspect/2)
+    cutoff(&ArgumentError.exception/1)
+    cutoff(&KeyError.exception/1)
+    cutoff(&Shoddy.Option.invalid!/3)
+    cutoff(&:erlang.split_binary/2)
+    cutoff(&:erlang.binary_to_integer/2)
+    cutoff(&Float.parse_unsigned/4)
+
+    termination_suffix(&Integer.count_digits_nosign/3, ~LEAN"""
+    partial_fixpoint monotonicity by
+      theorem count_digits_nosign_monotone =>
+        intro f g below x y z
+        iterate 62
+          clause
+          · intro m n rest
+            refine Lynx.Term.Bitstring.extract_mono _ (fun value bits => ?_) (fun _ => rest)
+            split
+            · split
+              · refine Clauses.guard_rel ?_ rest
+                exact Clauses.bind_rel fun _ => below _ _ _
+              · exact rest
+            · exact rest
+        exact Lean.Order.PartialOrder.rel_refl
+    """)
+
+    # A number starts with a digit, and one sign can come before that digit.
+    law(number_needs_digit_first(text, min, max),
+      requires: is_binary(text) and not digit_first?(text) and range?(min, max),
+      ensures:
+        Parse.integer(text, min: min, max: max) === {:error, :not_an_integer} and
+          Parse.float(text, min: min, max: max) === {:error, :not_a_float},
+      proof: ~LEAN"""
+      simp only [«number_needs_digit_first:requires/3», Lynx.Term.true, Lynx.Except.andAlso_eq_true] at requires
+      obtain ⟨⟨binary, first⟩, range⟩ := requires
+      obtain ⟨⟨⟨bytes⟩⟩, rfl⟩ := Binaries.of_is_binary binary
+      have absent := Digits.no_digit_first (bytes := bytes) (by
+        generalize «digit_first?/1» (Digits.text bytes) = answer at first ⊢
+        cases answer with
+        | error => simp at first
+        | ok value =>
+          simp only [Lynx.Except.ok_bind, Erlang.erlang.«not/1»] at first
+          split at first <;> simp_all)
+      have integer : Elixir.Shoddy.Parse.«parse_integer/1» (Digits.text bytes) = .ok (.atom "error") :=
+        Digits.integer_error absent
+      have float : Elixir.Shoddy.Parse.«parse_float/1» (Digits.text bytes) = .ok (.atom "error") := by
+        simp [Elixir.Shoddy.Parse.«parse_float/1», Digits.float_error absent, Erlang.erlang.«not/1»]
+      simp [«number_needs_digit_first:ensures/3», Elixir.Shoddy.Parse.«integer/2», Elixir.Shoddy.Parse.«float/2»,
+        Digits.limits "integer" (.inl rfl) range, Digits.limits "number" (.inr rfl) range, integer, float]
+      """
+    )
+  end
+
+  # These are the characters that RFC 3986 permits in a path, without ":".
+  def path?(<<byte, rest::binary>>)
+      when byte in ?a..?z or byte in ?A..?Z or byte in ?0..?9 or byte in ~c"/-._~%@!$&'()*+,;=", do: path?(rest)
+
+  def path?(rest), do: rest === ""
+
+  def two_slashes_first?(<<?/, ?/, _rest::binary>>), do: true
+  def two_slashes_first?(_text), do: false
+
+  laws "Parse.uri/2 for a path" do
+    prelude("prelude")
+    postlude("parse/paths")
+    cutoff(Enum)
+    cutoff(&String.downcase/1)
+    cutoff(&String.downcase/2)
+    cutoff(String.Chars)
+    cutoff(:inet)
+    cutoff(:elixir_config)
+    cutoff(&Kernel.inspect/1)
+    cutoff(&Kernel.inspect/2)
+    cutoff(&ArgumentError.exception/1)
+    cutoff(&KeyError.exception/1)
+    cutoff(&Shoddy.Option.invalid!/3)
+    cutoff(&:erlang.split_binary/2)
+    cutoff(&:unicode.characters_to_binary/1)
+    cutoff(&:uri_string.convert_mapfields_to_list/1)
+    cutoff(&:uri_string.parse_hier/2)
+    cutoff(&:uri_string.parse_userinfo/2)
+    cutoff(&:uri_string.parse_host/2)
+    cutoff(&:uri_string.parse_query/2)
+    cutoff(&:uri_string.parse_fragment/2)
+
+    termination_suffix(&URI.uri_from_map/1, ~LEAN"partial_fixpoint")
+
+    # A name of a host, such as "localhost", is also a path for URI.new/1.
+    law(path_has_no_scheme(text),
+      requires: is_binary(text) and path?(text) and not two_slashes_first?(text),
+      ensures: Parse.uri(text) === {:error, :no_scheme},
+      proof: ~LEAN"""
+      simp only [«path_has_no_scheme:requires/1», Lynx.Term.true, Lynx.Except.andAlso_eq_true] at requires
+      obtain ⟨⟨binary, path⟩, slashes⟩ := requires
+      obtain ⟨⟨⟨bytes⟩⟩, rfl⟩ := Binaries.of_is_binary binary
+      have uri := Paths.no_scheme (Paths.of_path path) (Paths.of_slashes fun first => by
+        simp only [Paths.text] at first
+        simp [first, Erlang.erlang.«not/1»] at slashes)
+      simp only [«path_has_no_scheme:ensures/1», uri]
+      rfl
+      """
+    )
+  end
 end
