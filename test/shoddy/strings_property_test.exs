@@ -117,7 +117,22 @@ defmodule Shoddy.StringsPropertyTest do
 
   describe "mask/2" do
     property "keeps the length, and shows the given graphemes only if they are at most half of the string" do
-      piece = member_of(["a", "b", "\n", "\u0301", "\u200d", "\u{1F1FA}", "\u{1F1F8}", "é", "*"])
+      piece =
+        member_of([
+          "a",
+          "b",
+          "\n",
+          "\u0301",
+          "\u200d",
+          "\u{1F1FA}",
+          "\u{1F1F8}",
+          "é",
+          "*",
+          "\u{1F44B}",
+          "\u{1F3FD}",
+          "\u0903"
+        ])
+
       text = one_of([string(:printable, max_length: 12), map(list_of(piece, max_length: 12), &Enum.join/1)])
 
       check all(string <- text, first <- integer(0..4), last <- integer(0..4)) do

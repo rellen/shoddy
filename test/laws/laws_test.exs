@@ -499,6 +499,11 @@ defmodule Shoddy.LawsTest do
     termination_suffix(&String.byte_size_remaining_at/2, ~LEAN"partial_fixpoint")
     termination_suffix(&String.do_graphemes/1, ~LEAN"partial_fixpoint")
     termination_suffix(&Strings.prefix_size/3, ~LEAN"partial_fixpoint")
+    # Erlang/OTP 29.1.3 and later versions use the full Unicode table to find a
+    # spacing mark. Lean cannot process that table, because its stack overflows.
+    # Thus these laws make no statement about a text that needs the table. For
+    # example, an emoji with a skin tone needs it.
+    cutoff(&:unicode_util.lookup/1)
     cutoff(IO)
     cutoff(&Enum.take_every_list/3)
     cutoff(&Enum.map_range/4)

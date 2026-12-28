@@ -157,7 +157,7 @@ defmodule Shoddy.ParseLawsTest do
         simp only [Elixir.Enum.«__in__/2», Erlang.lists.«member/2_list»] at member
         simp at member
         obtain ⟨name, listed, same⟩ := member
-        exact ⟨name, listed, (Lynx.Term.eq_of_canonical (.atom name) canonical_atom same).symm⟩
+        exact ⟨name, listed, same⟩
       simp only [Lynx.apply, «one_of_reads_allowed_atom:ensures/2», Erlang.erlang.«atom_to_binary/1»,
         Erlang.erlang.«atom_to_binary/2», Lynx.Except.ok_bind]
       rw [Choices.one_of_text proper (Choices.allowed_atoms depth names)]

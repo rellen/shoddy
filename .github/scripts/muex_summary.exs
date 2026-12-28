@@ -67,6 +67,7 @@ defmodule MuexSummary do
       ## Mutation testing
 
       This check reports the result only. It does not make a check fail.
+      #{partial_note(summary)}
 
       | Result | Count |
       |---|---|
@@ -83,6 +84,12 @@ defmodule MuexSummary do
 
     Enum.each(gaps, &annotate/1)
   end
+
+  defp partial_note(%{"partial" => true} = summary) do
+    "\nThis report is partial. Muex ran #{cell(summary["mutations_run"])} of #{cell(summary["mutations_total"])} mutants before its deadline.\n"
+  end
+
+  defp partial_note(_summary), do: ""
 
   defp gaps_section([]), do: "\nNo mutant survived, and each mutant has a test that runs it.\n"
 

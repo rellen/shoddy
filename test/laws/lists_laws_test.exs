@@ -594,7 +594,6 @@ defmodule Shoddy.ListsLawsTest do
         (ListTerms.mem_upserted member).elim (fun equal => equal ▸ called) (returns x))
       have there := ListTerms.member_list (ListTerms.table (depth + 1)) key ys
       have members := all.member key
-      have placed := Erlang.erlang.«++/2_lists» ys [key]
       simp only [Lynx.apply_eq, «upsert_by_keeps_other_keys:ensures/6», updated, mapped, there, Lynx.Except.ok_bind]
       cases position : xs.findIdx? (fun x => decide (ListTerms.Same (ListTerms.result (ListTerms.table depth) key_fun x)
           (ListTerms.result (ListTerms.table (depth + 1)) key_fun element))) with
@@ -615,8 +614,8 @@ defmodule Shoddy.ListsLawsTest do
         cases start
         · have equal := ListTerms.same_list.mpr (all.append (bs := [ListTerms.result (ListTerms.table (depth + 1)) key_fun element])
             (ys := [key]) (by simpa [ListTerms.SameAll] using found))
-          simp [outside, ListTerms.upserted, position, ListTerms.exact, ListTerms.place, ListTerms.same_atom] at placed equal ⊢
-          simp [placed, equal]
+          simp [outside, ListTerms.upserted, position, ListTerms.exact, ListTerms.place, ListTerms.same_atom] at equal ⊢
+          simp [equal]
         · have equal := (ListTerms.same_cons _ _ _ _).mpr ⟨found, same⟩
           simp [outside, ListTerms.upserted, position, ListTerms.exact, ListTerms.place] at equal ⊢
           simp [equal]

@@ -254,24 +254,12 @@ theorem guard_range {c lo hi : Int} {a : Unit → Result} {b : Unit → Result} 
   unfold Erlang.erlang.«is_integer/3»
   by_cases h : lo ≤ c ∧ c ≤ hi <;> simp [h, Lynx.Term.true, Lynx.Term.false]
 
-theorem append_improper (g : Term) (y : List UInt8) (r : Term) :
-    ∃ e, Erlang.erlang.«++/2» (.cons g (B y)) r = .error e := by
-  simp [Erlang.erlang.«++/2»]
-
 theorem pict_local (n : Nat) : ∀ acc, Local n (reads fun p y => «gc_ext_pict/3» p y acc) ∧
     Local n (reads fun p y => «gc_ext_pict_zwj/3» p y acc) := by
   have pict_nil acc (y : Term) : «gc_ext_pict/3» .nil y acc = «add_acc/2» acc y :=
     by rw [«gc_ext_pict/3».eq_def]
   have zwj_nil acc (y : Term) : «gc_ext_pict_zwj/3» .nil y acc = «add_acc/2» acc y :=
     by rw [«gc_ext_pict_zwj/3».eq_def]
-  have bad (acc : Term) (y : List UInt8) (k : Term → Term → Term → Result)
-      (h : k (.tuple #[.atom "error", B y]) (B y) acc =
-        («add_acc/2» acc (B y) >>= fun x => Erlang.erlang.«++/2» x (.list [B y]))) :
-      Stops (k (.tuple #[.atom "error", B y]) (B y) acc) y := by
-    rw [h]
-    rcases add_acc_act acc with ⟨g, h⟩ | ⟨e, h⟩ <;> rw [h]
-    · exact .inl (append_improper g y (.list [B y]))
-    · exact .inl ⟨_, rfl⟩
   induction n with
   | zero =>
     exact fun acc => ⟨Local.zero fun y => by rw [pict_nil]; exact add_acc_stops acc y,
@@ -289,12 +277,18 @@ theorem pict_local (n : Nat) : ∀ acc, Local n (reads fun p y => «gc_ext_pict/
         simp only [Lynx.Except.ok_bind]
         split
         · exact .go (ih _).2
-        · exact .go (pict _)
+        · cases «is_spacing_mark/1» (.integer c) with
+          | error e => exact .raise n e
+          | ok mark =>
+            simp only [Lynx.Except.ok_bind]
+            split
+            · exact .go (extend2_local n _)
+            · exact .go (pict _)
+            · exact .raise n _
         · exact add_acc_Act n acc
         · exact .raise n _
     · rw [pict_nil]; exact add_acc_stops acc y
-    · apply bad acc y fun p y acc => «gc_ext_pict/3» p y acc
-      rw [«gc_ext_pict/3».eq_def]; simp only [pict_nil]
+    · rw [«gc_ext_pict/3».eq_def]; exact add_acc_stops acc y
     · simp only [«gc_ext_pict_zwj/3».eq_def (.cons _ _)]
       cases «is_ext_pict/1» (.integer c) with
       | error e => exact .raise n e
@@ -302,11 +296,16 @@ theorem pict_local (n : Nat) : ∀ acc, Local n (reads fun p y => «gc_ext_pict/
         simp only [Lynx.Except.ok_bind]
         split
         · exact .go (pict _)
-        · exact add_acc_Act n acc
+        · cases «is_extend/1» (.integer c) with
+          | error e => exact .raise n e
+          | ok extend =>
+            simp only [Lynx.Except.ok_bind]
+            split
+            · exact add_acc_Act n acc
+            · exact .go (extend2_local n _)
         · exact .raise n _
     · rw [zwj_nil]; exact add_acc_stops acc y
-    · apply bad acc y fun p y acc => «gc_ext_pict_zwj/3» p y acc
-      rw [«gc_ext_pict_zwj/3».eq_def]; simp only [zwj_nil]
+    · rw [«gc_ext_pict_zwj/3».eq_def]; exact add_acc_stops acc y
 
 theorem ext_pict_local (n : Nat) (acc : Term) : Local n fun y => «gc_ext_pict/2» y acc := by
   rw [show (fun y => «gc_ext_pict/2» y acc) = _ from funext fun y => «gc_ext_pict/2».eq_def y acc]
@@ -350,7 +349,19 @@ theorem indic_local (n : Nat) : ∀ linker acc, Local n (reads fun p y => «gc_i
                 · simp only [Lynx.Except.tryWith]
                   exact add_acc_Act n acc
             · simp
-              exact .go (ih _ _)
+              split
+              · exact add_acc_Act n acc
+              · exact .go (ih _ _)
+              · generalize (if c = 8204 then Except.ok (Term.atom "true") else «is_spacing_mark/1» (.integer c)) = mark
+                cases mark with
+                | error e => exact .raise n e
+                | ok mark =>
+                  simp only [Lynx.Except.ok_bind]
+                  split
+                  · exact .go (ih _ _)
+                  · exact .go (extend2_local n _)
+                  · exact .raise n _
+              · exact .raise n _
         · exact .raise n _
     · rw [nil]; exact add_acc_stops acc y
     · rw [«gc_indic/4».eq_def]; exact add_acc_stops acc y
