@@ -21,11 +21,9 @@ theorem toggle_list (depth : Nat) (xs : List Term) (x : Term) :
   have rejected := reject_list (table (depth + 1))
     (.function false "Elixir.Shoddy.Lists" "-toggle/2-fun-1-" 1 #[x]) (fun y => decide (Same y x)) xs
     (fun y _ => by simp [Elixir.Shoddy.Lists.«-toggle/2-fun-1-/2», exact])
-  have added := «++/2_lists» xs [x]
   unfold toggled
   cases there : xs.any (fun y => decide (Same y x)) <;> rw [there] at found <;>
-    simp [Elixir.Shoddy.Lists.«toggle/2», found, rejected] at added ⊢
-  exact added
+    simp [Elixir.Shoddy.Lists.«toggle/2», found, rejected]
 
 theorem move_list (depth : Nat) (xs : List Term) (source target : Nat) (first : source < xs.length)
     (second : target < xs.length) :

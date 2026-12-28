@@ -114,12 +114,12 @@ defmodule Shoddy.MixProject do
       {:quokka, "~> 2.12", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:doctor, "~> 0.23.0", only: :dev, runtime: false},
-      {:ex_check, "~> 0.16.0", only: :dev, runtime: false},
+      {:ex_check, "~> 0.17.1", only: :dev, runtime: false},
       {:ex_doc, "~> 0.40.1", only: :dev, runtime: false},
       {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false},
-      {:muex, "~> 0.11", only: [:dev, :test], runtime: false},
-      {:lynx, "~> 0.3", only: :test},
-      {:sobelow, "~> 0.14.1", only: [:dev, :test], runtime: false},
+      {:muex, "~> 0.14", only: [:dev, :test], runtime: false},
+      {:lynx, "~> 0.4", only: :test},
+      {:sobelow, "~> 0.20.0", only: [:dev, :test], runtime: false},
       {:stream_data, "~> 1.4", only: [:dev, :test], runtime: false}
     ]
   end

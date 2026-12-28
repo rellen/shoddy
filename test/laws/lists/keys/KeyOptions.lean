@@ -148,7 +148,6 @@ theorem upsert_list (depth : Nat) (fn : Term) (f : Term → Term) (xs : List Ter
       simp [place, Elixir.Shoddy.Lists.«at!/1», Elixir.Keyword.«validate!/2», Elixir.Keyword.«validate/2»,
         Elixir.Keyword.«validate/5», Elixir.Keyword.«find_key!/3», Elixir.Keyword.«move_pairs!/2»,
         Elixir.Keyword.«fetch!/2», Erlang.lists.«keyfind/3», «=:=/2»]
-  have added := «++/2_lists» xs [element]
   simp only [table] at called chosen searched
   cases found : xs.findIdx? (fun x => decide (Same (f x) key)) with
   | some index =>
@@ -156,9 +155,9 @@ theorem upsert_list (depth : Nat) (fn : Term) (f : Term → Term) (xs : List Ter
     simp [found, indexTerm] at searched chosen
     simp [Elixir.Shoddy.Lists.«upsert_by/4», arity, chosen, called, searched, upserted, found, replaced]
   | none =>
-    simp [found, indexTerm] at searched chosen added
+    simp [found, indexTerm] at searched chosen
     cases start <;> simp only [place, Bool.false_eq_true, ite_true, ite_false] at chosen <;>
-      simp [Elixir.Shoddy.Lists.«upsert_by/4», arity, chosen, called, searched, upserted, found, added, place, «==/2»]
+      simp [Elixir.Shoddy.Lists.«upsert_by/4», arity, chosen, called, searched, upserted, found, place, «==/2»]
 
 theorem same_index {pairs : List (Term × Term)} (distinct : Distinct (pairs.map Prod.fst)) :
     Same (.map (Term.mapPutAll [] pairs)) (.map (Term.mapPutAll [] pairs.reverse)) := by

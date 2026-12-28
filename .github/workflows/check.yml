@@ -6,7 +6,8 @@
 #
 # - format: `mix format --check-formatted`
 # - lint: `mix compile --warnings-as-errors --force`, `mix credo`,
-#   `mix sobelow --exit`, `mix deps.audit`, `mix deps.unlock --check-unused`,
+#   `mix sobelow --exit`, `mix deps.audit`, `mix hex.audit`,
+#   `mix deps.unlock --check-unused`,
 #   `mix docs` and `mix doctor`
 # - dialyzer: `mix dialyzer`
 # - test: `mix test` and `mix test --only laws`
@@ -60,7 +61,7 @@ concurrency:
 
 env:
   # The versions of `.tool-versions`.
-  OTP_VERSION: "29.1.2"
+  OTP_VERSION: "29.2.1"
   ELIXIR_VERSION: "1.20.5-otp-29"
 
 jobs:
@@ -91,6 +92,8 @@ jobs:
         run: mix sobelow --exit
       - if: ${{ !cancelled() }}
         run: mix deps.audit
+      - if: ${{ !cancelled() }}
+        run: mix hex.audit
       - if: ${{ !cancelled() }}
         run: mix deps.unlock --check-unused
       - if: ${{ !cancelled() }}
@@ -170,10 +173,12 @@ jobs:
         env:
           MIX_ENV: test
         run: mix compile
+      # After 25 minutes, muex starts no more mutants and writes a partial report.
+      # The time limit of the step is longer, so it does not stop that report.
       - name: Run muex
         continue-on-error: true
-        timeout-minutes: 15
-        run: mix test.mutation --format json --output _build/muex-report.json
+        timeout-minutes: 30
+        run: mix test.mutation --deadline-minutes 25 --format json --output _build/muex-report.json
       - name: Write the summary
         if: always()
         continue-on-error: true

@@ -115,11 +115,11 @@ theorem set_member (entries : List (Term × Term)) (x : Term) :
 
 theorem set_put (entries : List (Term × Term)) (x : Term) :
     Elixir.MapSet.«put/2» (mapSet entries) x = .ok (mapSet (Term.mapPut x .nil entries)) := by
-  simp [Elixir.MapSet.«put/2», mapSet, Term.getMapKeys, Erlang.sets.«add_element/2», Erlang.maps.«update/3», Term.mapPut]
+  simp [Elixir.MapSet.«put/2», mapSet, Term.getMapKeys, Erlang.sets.«add_element/2», Erlang.maps.«update/3», Term.mapPut, Term.mapLookup_cons]
 
 theorem set_delete (entries : List (Term × Term)) (x : Term) :
     Elixir.MapSet.«delete/2» (mapSet entries) x = .ok (mapSet (erase x entries)) := by
-  simp [Elixir.MapSet.«delete/2», mapSet, erase, Term.getMapKeys, Erlang.sets.«del_element/2», Erlang.maps.«update/3», Term.mapPut]
+  simp [Elixir.MapSet.«delete/2», mapSet, erase, Term.getMapKeys, Erlang.sets.«del_element/2», Erlang.maps.«update/3», Term.mapPut, Term.mapLookup_cons]
 
 /-- One step of the first pass of `duplicates/1`. -/
 def markStep (state : List (Term × Term) × List (Term × Term)) (x : Term) : List (Term × Term) × List (Term × Term) :=
@@ -314,13 +314,8 @@ theorem group_list (depth : Nat) (fn : Term) (f : Term → Term) (xs : List Term
           simp [Elixir.Shoddy.Lists.«-group_by_in_order/2-fun-0-/3», called, Term.getMapKeys_single, found, groupStep,
             Erlang.maps.«put/3»]
         | some elements =>
-          have there : (state.2.find? fun entry => Term.equalExact (Term.fuel (f x) entry.1) (f x) entry.1).isSome := by
-            simp only [Term.mapLookup, Option.map_eq_some_iff] at found
-            obtain ⟨entry, found, -⟩ := found
-            simp only [found, Option.isSome_some]
-          simp only [Term.equalExact_eq_decide] at there
           simp [Elixir.Shoddy.Lists.«-group_by_in_order/2-fun-0-/3», called, Term.getMapKeys_single, found, groupStep,
-            Erlang.maps.«update/3», there])
+            Erlang.maps.«update/3»])
   obtain ⟨first, second⟩ := grouped f xs [] ([], []) (fun key => rfl)
   have keys : state.1.reverse = uniq (fun _ => false) (xs.map f) := by
     simp only [state, first, show has [] = fun _ => false from rfl]

@@ -152,12 +152,12 @@ theorem member_set (entries : Entries) (element : Term) :
 theorem put_set (entries : Entries) (element : Term) :
     Elixir.MapSet.«put/2» (set entries) element = .ok (set (put element entries)) := by
   simp [Elixir.MapSet.«put/2», set, getMapKeys, Erlang.sets.«add_element/2», Erlang.maps.«update/3»,
-    mapPut, put]
+    mapPut, mapLookup_cons, put]
 
 theorem delete_set (entries : Entries) (element : Term) :
     Elixir.MapSet.«delete/2» (set entries) element = .ok (set (drop element entries)) := by
   simp [Elixir.MapSet.«delete/2», set, getMapKeys, Erlang.sets.«del_element/2», Erlang.maps.«update/3»,
-    mapPut, drop]
+    mapPut, mapLookup_cons, drop]
 
 theorem toggle_set (entries : Entries) (element : Term) :
     Elixir.Shoddy.MapSets.«toggle/2» (set entries) element = .ok (set (flip element entries)) := by
