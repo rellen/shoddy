@@ -424,14 +424,17 @@ defmodule Shoddy.DateTimesTest do
       refute overlap?({~U[2024-01-01 09:00:00Z], ~U[2024-01-01 10:00:00Z]}, {paris, ~U[2024-01-01 12:00:00Z]})
     end
 
-    test "raises FunctionClauseError for values of different types or periods that are not tuples" do
-      for args <- [
-            [{~D[2024-01-01], ~D[2024-01-02]}, {~N[2024-01-01 00:00:00], ~N[2024-01-02 00:00:00]}],
-            [{~D[2024-01-01], ~N[2024-01-02 00:00:00]}, {~D[2024-01-01], ~D[2024-01-02]}],
-            [[~D[2024-01-01], ~D[2024-01-02]], {~D[2024-01-01], ~D[2024-01-02]}],
-            [{1, 2}, {1, 2}]
-          ] do
-        error = assert_raise FunctionClauseError, fn -> apply(&overlap?/2, args) end
+    for {name, args} <- [
+          {"two periods of different types",
+           [{~D[2024-01-01], ~D[2024-01-02]}, {~N[2024-01-01 00:00:00], ~N[2024-01-02 00:00:00]}]},
+          {"a period with values of different types",
+           [{~D[2024-01-01], ~N[2024-01-02 00:00:00]}, {~D[2024-01-01], ~D[2024-01-02]}]},
+          {"a period that is not a tuple", [[~D[2024-01-01], ~D[2024-01-02]], {~D[2024-01-01], ~D[2024-01-02]}]},
+          {"values that are not structs", [{1, 2}, {1, 2}]},
+          {"structs that are not a date or a time", [{%URI{}, %URI{}}, {%URI{}, %URI{}}]}
+        ] do
+      test "raises FunctionClauseError for #{name}" do
+        error = assert_raise FunctionClauseError, fn -> apply(&overlap?/2, unquote(Macro.escape(args))) end
         assert {error.module, error.function} == {Shoddy.DateTimes, :overlap?}
       end
     end

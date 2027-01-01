@@ -44,6 +44,12 @@ defmodule Shoddy.ResultPropertyTest do
     ])
   end
 
+  defp not_a_function_of_arity_1 do
+    one_of([simple(), constant(nil), member_of([&DateTime.utc_now/0, &Map.get/2])])
+  end
+
+  defp not_a_message, do: filter(not_a_function_of_arity_1(), &(not is_binary(&1)))
+
   # A functor law is a rule about a function that changes the value inside a
   # container and keeps the shape of that container. There are two such laws.
   # The composition of two functions is one function that calls the first
@@ -387,7 +393,9 @@ defmodule Shoddy.ResultPropertyTest do
           map_ok: [&Function.identity/1],
           map_error: [&Function.identity/1],
           then_ok: [&Function.identity/1],
+          then_keep: [&Function.identity/1],
           unwrap!: [],
+          unwrap!: ["message"],
           unwrap: [:default],
           ignore: [],
           tap_ok: [&Function.identity/1],
@@ -400,6 +408,22 @@ defmodule Shoddy.ResultPropertyTest do
         check all(value <- not_a_result()) do
           assert_raise FunctionClauseError, fn -> apply(Result, unquote(name), [value | args]) end
         end
+      end
+    end
+  end
+
+  describe "the contract for a wrong second argument" do
+    property "then_keep/2 raises FunctionClauseError for each result and any step that is not a function of arity 1" do
+      check all(value <- result(), step <- not_a_function_of_arity_1()) do
+        error = assert_raise FunctionClauseError, fn -> Result.then_keep(value, step) end
+        assert {error.module, error.function} == {Result, :then_keep}
+      end
+    end
+
+    property "unwrap!/2 raises FunctionClauseError for each result and any message of a wrong type" do
+      check all(value <- result(), message <- not_a_message()) do
+        error = assert_raise FunctionClauseError, fn -> Result.unwrap!(value, message) end
+        assert {error.module, error.function} == {Result, :unwrap!}
       end
     end
   end

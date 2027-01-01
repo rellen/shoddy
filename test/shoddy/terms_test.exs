@@ -67,6 +67,13 @@ defmodule Shoddy.TermsTest do
                  ", and 2 more])"
     end
 
+    test "shows a list of five exceptions without a count of more exceptions" do
+      errors = List.duplicate(%Wrapper{reason: :timeout}, 5)
+
+      assert shape(errors) ==
+               "[" <> Enum.map_join(1..5, ", ", fn _ -> "Shoddy.TermsTest.Wrapper(reason: :timeout)" end) <> "]"
+    end
+
     test "shows a list of exceptions at the top level" do
       assert shape([%Wrapper{reason: :timeout}]) == "[Shoddy.TermsTest.Wrapper(reason: :timeout)]"
     end
@@ -80,6 +87,15 @@ defmodule Shoddy.TermsTest do
 
       assert shape({:error, error}, depth: 1) == "{:error, Shoddy.TermsTest.Wrapper}"
       assert shape(error, depth: 0) == "Shoddy.TermsTest.Wrapper"
+    end
+
+    test "counts an exception in a field of an exception as one level" do
+      error = %Wrapper{reason: %Wrapper{reason: %Wrapper{reason: :timeout}}}
+
+      assert shape(error, depth: 1) == "Shoddy.TermsTest.Wrapper(reason: Shoddy.TermsTest.Wrapper)"
+
+      assert shape(error, depth: 2) ==
+               "Shoddy.TermsTest.Wrapper(reason: Shoddy.TermsTest.Wrapper(reason: Shoddy.TermsTest.Wrapper))"
     end
 
     test "shows a map that is not a struct as a map, also with the key :__exception__" do
@@ -96,6 +112,7 @@ defmodule Shoddy.TermsTest do
     test "raises ArgumentError for a wrong option" do
       assert_raise ArgumentError, fn -> shape(:ok, limit: 3) end
       assert_raise ArgumentError, ~r/:fields option/, fn -> shape(:ok, fields: ["reason"]) end
+      assert_raise ArgumentError, ~r/:fields option/, fn -> shape(:ok, fields: [:reason, "class"]) end
       assert_raise ArgumentError, ~r/:fields option/, fn -> shape(:ok, fields: :reason) end
       assert_raise ArgumentError, ~r/:depth option/, fn -> shape(:ok, depth: -1) end
     end

@@ -275,9 +275,15 @@ defmodule Shoddy.ResultTest do
       assert_raise ArgumentError, ~r/expected a result, got: :done/, fn -> then_keep({:ok, 1}, fn _ -> :done end) end
     end
 
-    test "raises FunctionClauseError for a value that is not a result" do
-      error = assert_raise FunctionClauseError, fn -> apply(&then_keep/2, [42, fn _ -> :ok end]) end
-      assert {error.module, error.function} == {Shoddy.Result, :then_keep}
+    for {name, args} <- [
+          {"a value that is not a result", [42, &Function.identity/1]},
+          {"a step that is not a function", [{:ok, 1}, 42]},
+          {"a step that is a function of arity 0", [{:ok, 1}, &DateTime.utc_now/0]}
+        ] do
+      test "raises FunctionClauseError for #{name}" do
+        error = assert_raise FunctionClauseError, fn -> apply(&then_keep/2, unquote(Macro.escape(args))) end
+        assert {error.module, error.function} == {Shoddy.Result, :then_keep}
+      end
     end
   end
 
@@ -382,9 +388,15 @@ defmodule Shoddy.ResultTest do
       end
     end
 
-    test "raises FunctionClauseError for a message that is not a string or a function of arity 1" do
-      for args <- [[{:ok, 1}, :message], [{:error, :fail}, fn -> "x" end], [{:error, :fail}, nil], [42, "x"]] do
-        error = assert_raise FunctionClauseError, fn -> apply(&unwrap!/2, args) end
+    for {name, args} <- [
+          {"an ok tuple and an atom as the message", [{:ok, 1}, :message]},
+          {"a bare :ok and an atom as the message", [:ok, :message]},
+          {"an error tuple and a message function of arity 0", [{:error, :fail}, &DateTime.utc_now/0]},
+          {"an error tuple and nil as the message", [{:error, :fail}, nil]},
+          {"a value that is not a result", [42, "x"]}
+        ] do
+      test "raises FunctionClauseError for #{name}" do
+        error = assert_raise FunctionClauseError, fn -> apply(&unwrap!/2, unquote(Macro.escape(args))) end
         assert {error.module, error.function} == {Shoddy.Result, :unwrap!}
       end
     end
