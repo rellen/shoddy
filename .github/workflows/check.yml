@@ -12,23 +12,19 @@
 # - dialyzer: `mix dialyzer`
 # - test: `mix test` and `mix test --only laws`
 #
-# The jobs test and mutation compile the tests, and the dependency Lynx of the
-# tests needs Lean. The action setup-elixir installs Lean for these two jobs.
+# The job `test` compiles the tests, and the dependency Lynx of the tests needs
+# Lean. The action setup-elixir installs Lean for that job.
 #
 # A job compiles the project for one environment, so the tools that need the
 # same build share one job. The formatter stays in a job of its own. Its
 # plugin Quokka compiles the dependencies and the project, so the job keeps
 # its own cache.
 #
-# The job `mutation` runs `mix test.mutation`, and it reports the result only.
-# It never makes the workflow fail. It runs only after the job `test`
-# succeeds. Muex runs no baseline test in a project that is not an umbrella
-# project. Thus, if the tests fail with no mutation, muex reports each mutant
-# as killed and gives a score of 100%. The job `test` stops that false score.
+# The workflow `mutation.yml` runs `mix test.mutation` one time each week. That
+# run takes too much time for each pull request.
 #
-# The job `all` needs each job except `mutation` and `pages`, and it fails when
-# one of them does not succeed. Use the name of that job in a branch protection
-# rule.
+# The job `all` needs each job except `pages`, and it fails when one of them
+# does not succeed. Use the name of that job in a branch protection rule.
 #
 # After a push to main, the job `pages` puts the site of `mix docs` on GitHub
 # Pages, at https://rellen.github.io/shoddy/. The job `lint` makes the site,
@@ -134,86 +130,6 @@ jobs:
         run: sudo sysctl -w vm.overcommit_memory=1
       - if: ${{ !cancelled() }}
         run: mix test --only laws
-
-  # This job never fails:
-  #
-  # - The alias gives --fail-at 0, so a low score does not make it fail.
-  # - The step that runs muex has continue-on-error and a time limit. Thus a
-  #   crash or a timeout of muex does not make the job fail. The step that
-  #   compiles the tests also has continue-on-error.
-  # - The summary script always exits with the status 0.
-  #
-  # The summary of the job shows the results. Each mutant that survives gets a
-  # warning annotation on its line of code.
-  #
-  # For a pull request, the job also posts the summary as a comment. The job
-  # keeps one comment for each pull request, and each run replaces the text
-  # of that comment. The comment names its commit, because a failed job
-  # `test` skips this job and leaves the comment of an earlier commit. A
-  # pull request from a fork gets a token that cannot write, so that step
-  # has continue-on-error. This job is the only job that can write to a pull
-  # request.
-  mutation:
-    name: mutation (report only)
-    needs: [test]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-elixir
-        with:
-          cache: mutation
-          lean: "true"
-      # With no cache, Lynx builds its Lean library in some minutes. This step
-      # does that build, so the time limit of muex does not include it.
-      - name: Compile the tests
-        continue-on-error: true
-        env:
-          MIX_ENV: test
-        run: mix compile
-      # After 25 minutes, muex starts no more mutants and writes a partial report.
-      # The time limit of the step is longer, so it does not stop that report.
-      - name: Run muex
-        continue-on-error: true
-        timeout-minutes: 30
-        run: mix test.mutation --deadline-minutes 25 --format json --output _build/muex-report.json
-      - name: Write the summary
-        if: always()
-        continue-on-error: true
-        run: elixir .github/scripts/muex_summary.exs _build/muex-report.json _build/muex-summary.md
-      - name: Post the summary on the pull request
-        if: always() && github.event_name == 'pull_request'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          SHA: ${{ github.event.pull_request.head.sha }}
-          BASE: ${{ github.event.pull_request.base.ref }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          marker="<!-- muex-report -->"
-          body="${marker}
-          $(cat _build/muex-summary.md)
-
-          This comment shows the result for the commit ${SHA}, merged with the branch ${BASE} at the time of the run. [The run](${RUN_URL}) has the full report."
-          id=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" --paginate \
-            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"${marker}\"))) | .id" | head -n 1)
-          if [ -n "$id" ]; then
-            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${id}" -f body="$body" > /dev/null
-            echo "The job replaced the text of the comment ${id}."
-          else
-            gh api --method POST "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" -f body="$body" > /dev/null
-            echo "The job posted a new comment."
-          fi
-      - name: Keep the report
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: muex-report
-          path: _build/muex-report.json
-          if-no-files-found: ignore
 
   all:
     name: Erlang/OTP 29, Elixir 1.20
