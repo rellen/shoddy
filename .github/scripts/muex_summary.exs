@@ -3,11 +3,9 @@
 # and for each mutant that no test runs.
 #
 # The script always exits with the status 0, also for a report that it cannot
-# read and for an error of its own. Thus it cannot make a check fail.
+# read and for an error of its own. Thus it cannot make the workflow fail.
 #
-# The first argument is the path of the report. An optional second argument
-# is the path of a file. The script writes the same summary into that file,
-# and the workflow posts that file as a comment on the pull request.
+# The first argument is the path of the report.
 
 defmodule MuexSummary do
   @moduledoc false
@@ -30,17 +28,15 @@ defmodule MuexSummary do
     error -> IO.puts("::warning::" <> escape_data("The summary script failed: " <> Exception.message(error)))
   end
 
-  defp run([path]), do: run([path, nil])
-
-  defp run([path, copy]) do
+  defp run([path]) do
     case File.read(path) do
-      {:ok, json} -> json |> decode() |> report(copy)
-      {:error, _reason} -> write_note("Muex did not write a report.", copy)
+      {:ok, json} -> json |> decode() |> report()
+      {:error, _reason} -> write_note("Muex did not write a report.")
     end
   end
 
   defp run(args) do
-    raise ArgumentError, "expected a path of a report and an optional path of a copy, got: #{inspect(args)}"
+    raise ArgumentError, "expected a path of a report, got: #{inspect(args)}"
   end
 
   defp decode(json) do
@@ -56,31 +52,28 @@ defmodule MuexSummary do
     end
   end
 
-  defp report({:error, reason}, copy), do: write_note("This script cannot read the report of muex: #{reason}.", copy)
+  defp report({:error, reason}), do: write_note("This script cannot read the report of muex: #{reason}.")
 
-  defp report({:ok, summary, mutations}, copy) do
+  defp report({:ok, summary, mutations}) do
     gaps = Enum.filter(mutations, &Map.has_key?(@gaps, &1["status"]))
     rows = Enum.map_join(@rows, "\n", fn {label, key} -> "| #{label} | #{cell(summary[key])} |" end)
 
-    write_summary(
-      """
-      ## Mutation testing
+    write_summary("""
+    ## Mutation testing
 
-      This check reports the result only. It does not make a check fail.
-      #{partial_note(summary)}
+    A mutant that survives does not make the workflow fail.
+    #{partial_note(summary)}
 
-      | Result | Count |
-      |---|---|
-      #{rows}
+    | Result | Count |
+    |---|---|
+    #{rows}
 
-      Mutation score: #{cell(summary["mutation_score_low"])}%
+    Mutation score: #{cell(summary["mutation_score_low"])}%
 
-      Do not trust the invalid count. Muex sometimes reports a mutant as invalid,
-      although the mutant compiles and the tests kill it.
-      #{gaps_section(gaps)}
-      """,
-      copy
-    )
+    Do not trust the invalid count. Muex sometimes reports a mutant as invalid,
+    although the mutant compiles and the tests kill it.
+    #{gaps_section(gaps)}
+    """)
 
     Enum.each(gaps, &annotate/1)
   end
@@ -130,28 +123,20 @@ defmodule MuexSummary do
     end
   end
 
-  defp write_note(note, copy) do
-    write_summary(
-      """
-      ## Mutation testing
+  defp write_note(note) do
+    write_summary("""
+    ## Mutation testing
 
-      #{note} Examine the log of the step that runs muex.
-      """,
-      copy
-    )
+    #{note} Examine the log of the step that runs muex.
+    """)
 
     IO.puts("::warning::" <> escape_data(note))
   end
 
-  defp write_summary(text, copy) do
+  defp write_summary(text) do
     case System.get_env("GITHUB_STEP_SUMMARY") do
       nil -> IO.write(text)
       file -> File.write!(file, text, [:append])
-    end
-
-    if copy do
-      File.mkdir_p!(Path.dirname(copy))
-      File.write!(copy, text)
     end
   end
 

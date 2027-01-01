@@ -150,10 +150,10 @@ these steps in the commit that adds the function:
 each push to `main`. Each job runs some of the tools of `mix check`. The
 comment at the start of the file gives the list.
 
-The job `mutation` runs `mix test.mutation` after the tests succeed. It
-reports the result only, and it never makes the workflow fail. The summary
-of the run shows the result. For a pull request, the job also posts the
-summary as a comment.
+`.github/workflows/mutation.yml` runs `mix test.mutation` one time each week.
+A person can also start it on the page "Actions" of the repository. The
+summary of the run shows the result. A mutant that survives does not make the
+workflow fail.
 
 After a push to `main`, the job `pages` puts the site of `mix docs` on
 GitHub Pages. The job `lint` makes the site, and it uploads the directory
