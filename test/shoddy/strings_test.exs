@@ -159,7 +159,8 @@ defmodule Shoddy.StringsTest do
     end
 
     test "raises ArgumentError for an omission that is longer than max, also for a string that fits" do
-      assert_raise ArgumentError, ~r/longer than the maximum length 2/, fn -> truncate("a", 2, omission: "...") end
+      message = ~S(the :omission option "..." is longer than the maximum length 2)
+      assert_raise ArgumentError, message, fn -> truncate("a", 2, omission: "...") end
       assert_raise ArgumentError, ~r/longer than the maximum length 0/, fn -> truncate("", 0) end
       assert_raise ArgumentError, fn -> truncate("abc", 0) end
     end
@@ -240,9 +241,13 @@ defmodule Shoddy.StringsTest do
       assert split_trim("Ada Lovelace, Grace Hopper") == ["Ada Lovelace", "Grace Hopper"]
     end
 
-    test "raises ArgumentError for an empty separator" do
-      for separator <- ["", [], [",", ""], [",", :semicolon]] do
-        assert_raise ArgumentError, ~r/invalid separator/, fn -> split_trim("a,b", separator) end
+    for separator <- ["", [], [",", ""], [",", :semicolon]] do
+      test "raises ArgumentError for the separator #{inspect(separator)}" do
+        message =
+          "invalid separator: expected a non-empty string or a non-empty list of non-empty strings, " <>
+            "got: #{inspect(unquote(separator))}"
+
+        assert_raise ArgumentError, message, fn -> split_trim("a,b", unquote(separator)) end
       end
     end
 
@@ -309,7 +314,8 @@ defmodule Shoddy.StringsTest do
 
     test "raises ArgumentError for a wrong option" do
       assert_raise ArgumentError, fn -> mask("a", show: 1) end
-      assert_raise ArgumentError, ~r/non-negative integer/, fn -> mask("a", keep_last: -1) end
+      message = "invalid value for :keep_last option: expected a non-negative integer, got: -1"
+      assert_raise ArgumentError, message, fn -> mask("a", keep_last: -1) end
       assert_raise ArgumentError, ~r/non-negative integer/, fn -> mask("a", keep_first: 1.0) end
       assert_raise ArgumentError, ~r/expected one grapheme/, fn -> mask("a", char: ?*) end
       assert_raise ArgumentError, ~r/one grapheme/, fn -> mask("abcdef", char: "") end

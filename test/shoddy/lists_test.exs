@@ -243,6 +243,23 @@ defmodule Shoddy.ListsTest do
                [~U[2024-01-02 00:00:00Z], ~U[2024-01-01 00:00:00Z], ~U[2023-12-31 00:00:00Z]]
     end
 
+    @tag :tmp_dir
+    test "loads a module that is not loaded before the call", %{tmp_dir: tmp_dir} do
+      {:module, module, binary, _} =
+        defmodule UnloadedDate do
+          defdelegate compare(left, right), to: Date
+        end
+
+      tmp_dir |> Path.join("#{module}.beam") |> File.write!(binary)
+      Code.append_path(tmp_dir)
+      on_exit(fn -> Code.delete_path(tmp_dir) end)
+      :code.delete(module)
+      :code.purge(module)
+
+      refute :code.is_loaded(module)
+      assert sort_by_keys([~D[2024-02-01], ~D[2024-01-31]], [{:asc, & &1, module}]) == [~D[2024-01-31], ~D[2024-02-01]]
+    end
+
     test "returns an empty list for an empty list" do
       assert sort_by_keys([], [& &1]) == []
     end
