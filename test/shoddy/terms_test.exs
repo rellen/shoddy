@@ -78,6 +78,10 @@ defmodule Shoddy.TermsTest do
       assert shape([%Wrapper{reason: :timeout}]) == "[Shoddy.TermsTest.Wrapper(reason: :timeout)]"
     end
 
+    test "does not show an improper list of exceptions" do
+      assert shape([%Wrapper{reason: :timeout} | :tail]) == "list"
+    end
+
     test "does not show a list in a field that contains other values" do
       assert shape(%Wrapper{errors: ["Ada", %Wrapper{}]}, fields: [:errors]) == "Shoddy.TermsTest.Wrapper"
     end

@@ -64,7 +64,8 @@ defmodule Shoddy.ParseTest do
     end
 
     test "raises ArgumentError for a :min that is higher than :max" do
-      assert_raise ArgumentError, ~r/higher than the option :max/, fn -> integer("1", min: 5, max: 1) end
+      message = "the option :min (5) is higher than the option :max (1)"
+      assert_raise ArgumentError, message, fn -> integer("1", min: 5, max: 1) end
     end
 
     test "returns :not_a_string for a value that is not a string" do
@@ -270,9 +271,11 @@ defmodule Shoddy.ParseTest do
       assert one_of("a", a: 1, a: 2) == {:ok, 1}
     end
 
-    test "raises ArgumentError for a list that is not a list of atoms and not a keyword list" do
-      for allowed <- [[:a, "b"], [:a, b: 1], [{"a", 1}], [{:a, 1, 2}]] do
-        assert_raise ArgumentError, ~r/must be a list of atoms or a keyword list/, fn -> one_of("a", allowed) end
+    for allowed <- [[:a, "b"], [:a, b: 1], [{"a", 1}], [{:a, 1, 2}]] do
+      test "raises ArgumentError for the allowed list #{inspect(allowed)}" do
+        allowed = unquote(Macro.escape(allowed))
+        message = "the allowed list must be a list of atoms or a keyword list, got: #{inspect(allowed)}"
+        assert_raise ArgumentError, message, fn -> one_of("a", allowed) end
       end
     end
 
@@ -342,6 +345,11 @@ defmodule Shoddy.ParseTest do
       end
 
       assert_raise ArgumentError, ~r/:schemes option/, fn -> uri(nil, schemes: "http") end
+    end
+
+    test "gives the option and the value in the message for a list with a value that is not a string" do
+      message = "invalid value for :schemes option: expected a list of strings or nil, got: [:http]"
+      assert_raise ArgumentError, message, fn -> uri("http://a", schemes: [:http]) end
     end
 
     test "raises ArgumentError for a wrong option" do

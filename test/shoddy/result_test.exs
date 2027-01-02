@@ -860,7 +860,11 @@ defmodule Shoddy.ResultTest do
     end
 
     test "raises ArgumentError if the function returns an unknown value" do
-      assert_raise ArgumentError, ~r/invalid return value of the :on_error function/, fn ->
+      message =
+        "invalid return value of the :on_error function: expected {:cont, value}, " <>
+          ":skip or {:halt, error}, got: :ignore"
+
+      assert_raise ArgumentError, message, fn ->
         collect(@results, on_error: fn _error -> :ignore end)
       end
     end
